@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Threading.RateLimiting;
 using JpHelpDesk.Api.Models.Enums;
 using JpHelpDesk.Api.Repositories;
+using JpHelpDesk.Api.Services.Agentes;
 using JpHelpDesk.Api.Services.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -13,6 +14,10 @@ namespace JpHelpDesk.Api.Infrastructure.Authentication;
 public static class AuthenticationExtensions
 {
     public const string PoliticaLimiteLogin = "login";
+    public const string PoliticaLimiteAgente = "agente";
+
+    /// <summary>Esquema de autenticação dos Windows Agents (JWT com audiência "JpHelpDesk.Agente").</summary>
+    public const string EsquemaAgente = "Agente";
 
     /// <summary>
     /// Configura autenticação JWT Bearer, autorização (protegido por padrão) e limite de tentativas de login.
@@ -29,7 +34,11 @@ public static class AuthenticationExtensions
         services.AddHttpContextAccessor();
         services.AddScoped<IUsuarioAtual, UsuarioAtualPorToken>();
 
-        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+        // Dois esquemas: o padrão (usuários do HelpDesk) e o dos Windows Agents, com audiência e chave próprias.
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+            .AddJwtBearer()
+            .AddJwtBearer(EsquemaAgente);
+        ConfigurarEsquemaAgente(services);
 
         // Configurado a partir de IOptions<JwtOptions> (resolvido só quando a aplicação já está montada),
         // o que permite aos testes substituir a configuração.
@@ -87,7 +96,12 @@ public static class AuthenticationExtensions
             .AddPolicy(Politicas.Admin, policy => policy.RequireRole(PerfilUsuario.Admin.ToApiString()))
             .AddPolicy(Politicas.Equipe, policy => policy.RequireRole(
                 PerfilUsuario.Admin.ToApiString(),
-                PerfilUsuario.Tecnico.ToApiString()));
+                PerfilUsuario.Tecnico.ToApiString()))
+            // Hub dos agentes: só o esquema do agente é avaliado, então um token de usuário nunca serve.
+            .AddPolicy(Politicas.Agente, policy => policy
+                .AddAuthenticationSchemes(EsquemaAgente)
+                .RequireAuthenticatedUser()
+                .RequireClaim(AgenteTokenService.Claims.Tipo, AgenteTokenService.Claims.TipoAgente));
 
         // Limita tentativas de login por IP (proteção contra força bruta). Configurável para os testes
         // automatizados, em que todas as requisições vêm do mesmo "IP".
@@ -104,8 +118,64 @@ public static class AuthenticationExtensions
                         Window = TimeSpan.FromMinutes(1),
                         QueueLimit = 0
                     }));
+
+            // Endpoints anônimos dos agentes (registro, desafio, autenticação), também por IP.
+            // Mais folgado que o login: vários computadores de uma rede podem sair pelo mesmo IP (NAT).
+            var requisicoesAgentePorMinuto = configuration.GetValue("Seguranca:RequisicoesAgentePorMinuto", 120);
+            options.AddPolicy(PoliticaLimiteAgente, httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    httpContext.Connection.RemoteIpAddress?.ToString() ?? "desconhecido",
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = requisicoesAgentePorMinuto,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
+                    }));
         });
 
         return services;
+    }
+
+    private static void ConfigurarEsquemaAgente(IServiceCollection services)
+    {
+        services.AddMemoryCache();
+        services.AddSingleton<DesafiosAgente>();
+        services.AddSingleton<ConexoesAgentes>();
+        services.AddScoped<AgenteTokenService>();
+
+        services.AddOptions<JwtBearerOptions>(EsquemaAgente)
+            .Configure<IOptions<JwtOptions>>((options, jwtOptions) =>
+            {
+                var jwt = jwtOptions.Value;
+                options.MapInboundClaims = false;
+
+                options.TokenValidationParameters = new TokenValidationParameters
+                {
+                    ValidateIssuer = true,
+                    ValidIssuer = jwt.Emissor,
+                    ValidateAudience = true,
+                    ValidAudience = AgenteTokenService.Audiencia,
+                    ValidateIssuerSigningKey = true,
+                    IssuerSigningKey = AgenteTokenService.CriarChave(jwt.ChaveSecreta),
+                    ValidateLifetime = true,
+                    ClockSkew = TimeSpan.FromSeconds(30),
+                    NameClaimType = AgenteTokenService.Claims.DispositivoId
+                };
+
+                options.Events = new JwtBearerEvents
+                {
+                    // Como no token de usuário: dispositivo revogado perde o acesso mesmo com token ainda válido.
+                    OnTokenValidated = async context =>
+                    {
+                        var repositorio = context.HttpContext.RequestServices.GetRequiredService<IDispositivoRepository>();
+                        var sub = context.Principal!.FindFirstValue(AgenteTokenService.Claims.DispositivoId);
+
+                        if (!Guid.TryParse(sub, out var id) || !await repositorio.EstaAtivoAsync(id, context.HttpContext.RequestAborted))
+                        {
+                            context.Fail("Dispositivo inexistente ou revogado.");
+                        }
+                    }
+                };
+            });
     }
 }

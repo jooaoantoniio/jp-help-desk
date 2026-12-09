@@ -10,4 +10,7 @@ public static class Politicas
 
     /// <summary>Equipe de suporte: ADMIN ou TECNICO.</summary>
     public const string Equipe = "Equipe";
+
+    /// <summary>Windows Agent autenticado (somente o hub dos agentes).</summary>
+    public const string Agente = "Agente";
 }

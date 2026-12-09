@@ -182,6 +182,129 @@ namespace JpHelpDesk.Api.Migrations
                     b.ToTable("Chamados", (string)null);
                 });
 
+            modelBuilder.Entity("JpHelpDesk.Api.Models.Dispositivo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Arquitetura")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<bool>("Ativo")
+                        .HasColumnType("bit");
+
+                    b.Property<byte[]>("ChavePublica")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varbinary(200)");
+
+                    b.Property<string>("Dominio")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Hostname")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("ImpressaoDigitalChave")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nchar(64)")
+                        .IsFixedLength();
+
+                    b.Property<DateTimeOffset>("RegistradoEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("RevogadoEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("SistemaOperacional")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("TipoInstalacao")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int?>("TokenRegistroId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("UltimoContatoEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("UltimoIp")
+                        .HasMaxLength(45)
+                        .HasColumnType("nvarchar(45)");
+
+                    b.Property<string>("VersaoAgente")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("VersaoSistema")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Hostname");
+
+                    b.HasIndex("ImpressaoDigitalChave")
+                        .IsUnique();
+
+                    b.HasIndex("TokenRegistroId");
+
+                    b.ToTable("Dispositivos", (string)null);
+                });
+
+            modelBuilder.Entity("JpHelpDesk.Api.Models.EventoAuditoria", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Acao")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Detalhes")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid?>("DispositivoId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Ip")
+                        .HasMaxLength(45)
+                        .HasColumnType("nvarchar(45)");
+
+                    b.Property<DateTimeOffset>("OcorridoEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("UsuarioId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OcorridoEm");
+
+                    b.HasIndex("UsuarioId");
+
+                    b.HasIndex("DispositivoId", "OcorridoEm");
+
+                    b.ToTable("EventosAuditoria", (string)null);
+                });
+
             modelBuilder.Entity("JpHelpDesk.Api.Models.HistoricoChamado", b =>
                 {
                     b.Property<int>("Id")
@@ -216,6 +339,97 @@ namespace JpHelpDesk.Api.Migrations
                     b.HasIndex("ChamadoId", "DataRegistro");
 
                     b.ToTable("HistoricosChamado", (string)null);
+                });
+
+            modelBuilder.Entity("JpHelpDesk.Api.Models.LogAgente", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("DispositivoId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Mensagem")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Nivel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTimeOffset>("OcorridoEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Origem")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTimeOffset>("RecebidoEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DispositivoId", "RecebidoEm");
+
+                    b.ToTable("LogsAgente", (string)null);
+                });
+
+            modelBuilder.Entity("JpHelpDesk.Api.Models.TokenRegistroAgente", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CriadoEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("CriadoPorId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Descricao")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTimeOffset>("ExpiraEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("HashToken")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nchar(64)")
+                        .IsFixedLength();
+
+                    b.Property<string>("Prefixo")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("nvarchar(12)");
+
+                    b.Property<DateTimeOffset?>("RevogadoEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Usos")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UsosMaximos")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CriadoPorId");
+
+                    b.HasIndex("HashToken")
+                        .IsUnique();
+
+                    b.ToTable("TokensRegistroAgente", (string)null);
                 });
 
             modelBuilder.Entity("JpHelpDesk.Api.Models.Usuario", b =>
@@ -289,6 +503,26 @@ namespace JpHelpDesk.Api.Migrations
                     b.Navigation("Tecnico");
                 });
 
+            modelBuilder.Entity("JpHelpDesk.Api.Models.Dispositivo", b =>
+                {
+                    b.HasOne("JpHelpDesk.Api.Models.TokenRegistroAgente", "TokenRegistro")
+                        .WithMany()
+                        .HasForeignKey("TokenRegistroId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("TokenRegistro");
+                });
+
+            modelBuilder.Entity("JpHelpDesk.Api.Models.EventoAuditoria", b =>
+                {
+                    b.HasOne("JpHelpDesk.Api.Models.Usuario", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Usuario");
+                });
+
             modelBuilder.Entity("JpHelpDesk.Api.Models.HistoricoChamado", b =>
                 {
                     b.HasOne("JpHelpDesk.Api.Models.Chamado", "Chamado")
@@ -306,6 +540,28 @@ namespace JpHelpDesk.Api.Migrations
                     b.Navigation("Chamado");
 
                     b.Navigation("Usuario");
+                });
+
+            modelBuilder.Entity("JpHelpDesk.Api.Models.LogAgente", b =>
+                {
+                    b.HasOne("JpHelpDesk.Api.Models.Dispositivo", "Dispositivo")
+                        .WithMany()
+                        .HasForeignKey("DispositivoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Dispositivo");
+                });
+
+            modelBuilder.Entity("JpHelpDesk.Api.Models.TokenRegistroAgente", b =>
+                {
+                    b.HasOne("JpHelpDesk.Api.Models.Usuario", "CriadoPor")
+                        .WithMany()
+                        .HasForeignKey("CriadoPorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CriadoPor");
                 });
 
             modelBuilder.Entity("JpHelpDesk.Api.Models.Categoria", b =>

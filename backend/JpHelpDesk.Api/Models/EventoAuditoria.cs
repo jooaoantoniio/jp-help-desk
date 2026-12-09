@@ -1,0 +1,34 @@
+namespace JpHelpDesk.Api.Models;
+
+/// <summary>
+/// Trilha de auditoria do Remote Management: quem fez o quê, em qual equipamento e quando.
+/// Somente inserção: registros de auditoria nunca são alterados.
+/// </summary>
+public class EventoAuditoria
+{
+    public long Id { get; set; }
+
+    /// <summary>Ação no formato UPPER_SNAKE_CASE, ex.: "DISPOSITIVO_REGISTRADO" (ver <see cref="AcoesAuditoria"/>).</summary>
+    public string Acao { get; set; } = string.Empty;
+
+    /// <summary>Usuário que executou a ação; nulo quando foi o próprio agente.</summary>
+    public int? UsuarioId { get; set; }
+    public Usuario? Usuario { get; set; }
+
+    public Guid? DispositivoId { get; set; }
+
+    public string Detalhes { get; set; } = string.Empty;
+    public string? Ip { get; set; }
+    public DateTimeOffset OcorridoEm { get; set; }
+}
+
+/// <summary>Ações registradas na auditoria.</summary>
+public static class AcoesAuditoria
+{
+    public const string TokenRegistroCriado = "TOKEN_REGISTRO_CRIADO";
+    public const string TokenRegistroRevogado = "TOKEN_REGISTRO_REVOGADO";
+    public const string DispositivoRegistrado = "DISPOSITIVO_REGISTRADO";
+    public const string RegistroRecusado = "REGISTRO_RECUSADO";
+    public const string DispositivoRevogado = "DISPOSITIVO_REVOGADO";
+    public const string AutenticacaoAgenteRecusada = "AUTENTICACAO_AGENTE_RECUSADA";
+}

@@ -1,0 +1,189 @@
+# Remote Management — Arquitetura de integração
+
+Módulo que adiciona ao JP Help Desk o gerenciamento remoto de computadores Windows por meio de um
+**Windows Agent** instalado nas máquinas. O técnico usa apenas o navegador, dentro do HelpDesk Web.
+Nada do HelpDesk existente foi reescrito: o módulo reaproveita o mesmo backend, o mesmo banco,
+a mesma autenticação de usuários e o mesmo frontend.
+
+## Visão geral
+
+```mermaid
+flowchart LR
+    subgraph Navegador["Navegador do técnico"]
+        WEB["HelpDesk Web (Angular)<br/>módulo Dispositivos"]
+    end
+
+    subgraph Servidor["Servidor"]
+        NGINX["nginx (TLS na frente)"]
+        API["JpHelpDesk.Api (.NET 10)<br/>REST /api + Hub /hubs/agentes"]
+        DB[("SQL Server<br/>mesmo banco do HelpDesk")]
+    end
+
+    subgraph Maquina["Computador gerenciado (Windows)"]
+        SVC["HelpDesk.Agent.Service<br/>Windows Service (LocalSystem)"]
+        KEY[["Chave ECDSA P-256<br/>CNG, não exportável"]]
+        HELPER["HelpDesk.Agent.SessionHelper<br/>(Fase 4, sessão do usuário)"]
+    end
+
+    WEB -- "HTTPS + JWT de usuário" --> NGINX
+    SVC -- "HTTPS: registro / desafio / token" --> NGINX
+    SVC == "WSS (SignalR) + JWT de agente" ==> NGINX
+    NGINX --> API --> DB
+    SVC --- KEY
+    SVC -. "Named Pipe com ACL (Fase 4)" .- HELPER
+```
+
+## Tecnologias existentes (mantidas)
+
+| Camada | Tecnologia |
+|---|---|
+| Backend | ASP.NET Core 10 Web API, Controllers → Services → Repositories, EF Core 10 + SQL Server |
+| Autenticação | JWT HS256 (audiência `JpHelpDesk.Web`), políticas `Admin`/`Equipe`, revogação por consulta ao banco |
+| Frontend | Angular 22 standalone + zoneless + signals, Angular Material M3 |
+| Comunicação | REST/JSON em `/api` (mesma origem via proxy/nginx, sem CORS) |
+| Testes | xUnit v3 (unidade + integração com banco descartável), Vitest |
+| Entrega | Docker (API + nginx + SQL Server), GitHub Actions |
+
+## O que o módulo acrescenta
+
+| Serviço pedido | Onde está |
+|---|---|
+| Agent Registration | `POST /api/agentes/registro` — `AgenteService.RegistrarAsync` |
+| Agent Authentication | `POST /api/agentes/desafio` + `POST /api/agentes/autenticar` — desafio-resposta ECDSA |
+| Device Management | `GET/DELETE /api/dispositivos…`, tokens de instalação — `DispositivoService` |
+| Agent Communication | Hub SignalR `/hubs/agentes` (WebSocket; WSS com TLS) — `AgentesHub` |
+| Audit Logs | Tabela `EventosAuditoria`, `GET /api/dispositivos/auditoria` — `AuditoriaService` |
+| Logs remotos do agente | Tabela `LogsAgente`, hub `EnviarLogs`, `GET /api/dispositivos/{id}/logs` |
+| Device Inventory, Remote Commands, Remote Sessions, WebRTC Signaling | Fases 2 a 5 |
+
+### Banco de dados (mesmo banco, 4 tabelas novas)
+
+```mermaid
+erDiagram
+    USUARIO ||--o{ TOKEN_REGISTRO_AGENTE : cria
+    TOKEN_REGISTRO_AGENTE |o--o{ DISPOSITIVO : "registrou"
+    DISPOSITIVO ||--o{ LOG_AGENTE : envia
+    USUARIO |o--o{ EVENTO_AUDITORIA : executa
+
+    DISPOSITIVO {
+        guid Id PK
+        string Hostname
+        string Dominio
+        string SistemaOperacional
+        string VersaoSistema
+        string TipoInstalacao "Client | Server | Server Core"
+        string Arquitetura
+        string VersaoAgente
+        bytes ChavePublica "SPKI ECDSA P-256"
+        string ImpressaoDigitalChave UK "SHA-256"
+        datetimeoffset UltimoContatoEm
+        string UltimoIp
+        bool Ativo
+    }
+    TOKEN_REGISTRO_AGENTE {
+        int Id PK
+        string Descricao
+        string HashToken UK "SHA-256, nunca o valor"
+        string Prefixo
+        int UsosMaximos
+        int Usos
+        datetimeoffset ExpiraEm
+        datetimeoffset RevogadoEm
+    }
+    LOG_AGENTE {
+        long Id PK
+        guid DispositivoId FK
+        string Nivel "WARNING | ERROR | CRITICAL"
+        string Mensagem
+    }
+    EVENTO_AUDITORIA {
+        long Id PK
+        string Acao
+        int UsuarioId FK
+        guid DispositivoId "sem FK: sobrevive a limpezas"
+        string Detalhes
+        string Ip
+    }
+```
+
+Migration: `20261209194011_RemoteManagementFase1` (somente `CREATE TABLE`/índices; nenhuma tabela existente muda).
+
+## Fluxos de segurança
+
+### 1. Registro (uma vez por instalação)
+
+```mermaid
+sequenceDiagram
+    actor Admin
+    participant Web as HelpDesk Web
+    participant API
+    participant Agente as Windows Agent (instalador)
+
+    Admin->>Web: cria token de instalação (descrição, validade, nº de usos)
+    Web->>API: POST /api/dispositivos/tokens-registro
+    API-->>Web: jpa_… (exibido uma única vez; banco guarda só o SHA-256)
+    Admin->>Agente: instala com URL do servidor + token
+    Agente->>Agente: gera par ECDSA P-256 no CNG (máquina, não exportável)
+    Agente->>API: POST /api/agentes/registro (token, chave pública, dados do Windows)
+    API->>API: valida token, consome 1 uso (UPDATE atômico), grava dispositivo, audita
+    API-->>Agente: dispositivoId
+    Agente->>Agente: guarda só o dispositivoId (o token de instalação é descartado)
+```
+
+### 2. Autenticação e canal WSS (a cada conexão)
+
+```mermaid
+sequenceDiagram
+    participant Agente
+    participant API
+    participant Hub as Hub /hubs/agentes
+
+    Agente->>API: POST /api/agentes/desafio {dispositivoId}
+    API-->>Agente: nonce aleatório (uso único, 60 s)
+    Agente->>Agente: assina "JPHELPDESK-AGENTE-AUTH-v1\n{id}\n{nonce}" com a chave privada
+    Agente->>API: POST /api/agentes/autenticar {id, nonce, assinatura}
+    API-->>Agente: JWT de agente (15 min, audiência JpHelpDesk.Agente)
+    Agente->>Hub: WebSocket + Authorization: Bearer (WSS)
+    Hub->>Hub: valida token + dispositivo ativo; marca online
+    loop a cada 30 s
+        Agente->>Hub: Heartbeat()
+    end
+    Note over Agente,Hub: queda de rede → sem ping por 30 s → offline;<br/>o agente reconecta com backoff e novo token
+```
+
+### 3. Revogação
+
+O ADMIN revoga o dispositivo → `Ativo = false`, a conexão WSS aberta é **abortada na hora**,
+tokens ainda válidos deixam de ser aceitos (`OnTokenValidated` consulta o banco) e a autenticação
+seguinte responde 403. Tudo vai para a auditoria.
+
+## Componentes do Windows Agent
+
+| Projeto | Responsabilidade | Fase |
+|---|---|---|
+| `HelpDesk.Agent.Core` | Configuração, identidade (chave CNG), informações do Windows, contratos | 1 |
+| `HelpDesk.Agent.Communication` | Cliente HTTP de registro/autenticação, conexão SignalR com reconexão | 1 |
+| `HelpDesk.Agent.Service` | Windows Service (Worker), heartbeat, logs locais (arquivo + Event Log) e remotos | 1 |
+| `HelpDesk.Agent.Installer` | Instalador EXE: copia arquivos, grava configuração, registra o serviço automático | 1 |
+| `HelpDesk.Agent.Inventory` | Coleta de inventário (WMI/CIM, registro) | 2 |
+| `HelpDesk.Agent.Diagnostics` | Terminal remoto controlado (PowerShell/CMD) | 3 |
+| `HelpDesk.Agent.SessionHelper` | Processo na sessão interativa (captura de tela, entrada); IPC por Named Pipe com ACL | 4 |
+
+Os projetos das fases futuras só serão criados quando houver funcionalidade real para eles
+(regra "não criar funcionalidades simuladas").
+
+## Compatibilidade
+
+.NET 10 suporta oficialmente (fonte: `dotnet/core/release-notes/10.0/supported-os.md`, set/2026):
+
+| Sistema | Suporte .NET 10 | Observação |
+|---|---|---|
+| Windows 11 (23H2 E, 24H2, 25H2, 26H1) | Sim (x64, Arm64, x86) | |
+| Windows 10 Enterprise/IoT (21H2, 1809 LTSC, 1607 LTSB) | Sim | Windows 10 22H2 "comum" (Home/Pro) saiu do suporte em out/2025 e não consta na lista |
+| Windows Server 2016 / 2019 / 2022 / 2025 | Sim (x64) | Inclusive **Server Core** |
+| Nano Server | 2019+ | Fora do escopo (sem serviço Windows completo) |
+
+Decisão: agente em **.NET 10, publicação self-contained win-x64** (e win-arm64 depois): não depende de
+runtime instalado na máquina gerenciada. Server Core é detectado pelo valor
+`HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\InstallationType` (`Client`, `Server`, `Server Core`)
+e exibido no painel; o serviço principal não depende de interface gráfica, então funciona igual nos dois.

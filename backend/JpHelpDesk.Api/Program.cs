@@ -3,12 +3,14 @@ using System.Text.Json.Serialization;
 using JpHelpDesk.Api.Data;
 using JpHelpDesk.Api.Data.Seed;
 using JpHelpDesk.Api.Exceptions;
+using JpHelpDesk.Api.Hubs;
 using JpHelpDesk.Api.Infrastructure.Authentication;
 using JpHelpDesk.Api.Infrastructure.ErrorHandling;
 using JpHelpDesk.Api.Infrastructure.ModelBinding;
 using JpHelpDesk.Api.Infrastructure.OpenApi;
 using JpHelpDesk.Api.Repositories;
 using JpHelpDesk.Api.Services;
+using JpHelpDesk.Api.Services.Agentes;
 using JpHelpDesk.Api.Services.Security;
 using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.EntityFrameworkCore;
@@ -61,6 +63,24 @@ builder.Services.AddScoped<IUsuarioService, UsuarioService>();
 builder.Services.AddScoped<IChamadoRepository, ChamadoRepository>();
 builder.Services.AddScoped<IChamadoService, ChamadoService>();
 builder.Services.AddScoped<IDashboardService, DashboardService>();
+
+// Remote Management: dispositivos (Windows Agent), tokens de instalação, auditoria e canal WSS (SignalR).
+builder.Services.AddScoped<IDispositivoRepository, DispositivoRepository>();
+builder.Services.AddScoped<ITokenRegistroRepository, TokenRegistroRepository>();
+builder.Services.AddScoped<IAuditoriaRepository, AuditoriaRepository>();
+builder.Services.AddScoped<IAuditoriaService, AuditoriaService>();
+builder.Services.AddScoped<IAgenteService, AgenteService>();
+builder.Services.AddScoped<IDispositivoService, DispositivoService>();
+builder.Services.AddSignalR(options =>
+    {
+        // O agente envia ping a cada 15 s; sem nenhuma mensagem em 30 s a conexão é dada como caída
+        // (é isso que faz o status virar "offline" quando a rede do computador cai).
+        options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+        options.ClientTimeoutInterval = TimeSpan.FromSeconds(30);
+        options.MaximumReceiveMessageSize = 64 * 1024;
+        options.EnableDetailedErrors = false;
+    })
+    .AddJsonProtocol(options => options.PayloadSerializerOptions.Converters.Add(enumConverter));
 
 // Seed de dados de desenvolvimento.
 builder.Services.Configure<SeedOptions>(builder.Configuration.GetSection(SeedOptions.Secao));
@@ -136,5 +156,10 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+
+// Canal WSS dos agentes. Só WebSocket: o agente é um cliente .NET moderno, sem necessidade
+// de fallback para long polling/SSE (menos superfície exposta).
+app.MapHub<AgentesHub>(AgentesHub.Rota, options =>
+    options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets);
 
 app.Run();

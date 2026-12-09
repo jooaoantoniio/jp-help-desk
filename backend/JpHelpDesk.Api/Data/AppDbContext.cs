@@ -12,6 +12,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Chamado> Chamados => Set<Chamado>();
     public DbSet<HistoricoChamado> HistoricosChamado => Set<HistoricoChamado>();
 
+    // Remote Management
+    public DbSet<Dispositivo> Dispositivos => Set<Dispositivo>();
+    public DbSet<TokenRegistroAgente> TokensRegistroAgente => Set<TokenRegistroAgente>();
+    public DbSet<LogAgente> LogsAgente => Set<LogAgente>();
+    public DbSet<EventoAuditoria> EventosAuditoria => Set<EventoAuditoria>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // Aplica todas as classes IEntityTypeConfiguration<T> da pasta Configurations.
