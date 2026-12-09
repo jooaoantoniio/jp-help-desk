@@ -6,7 +6,7 @@ Arquitetura: [docs/remote-management/arquitetura.md](docs/remote-management/arqu
 Decisões: [docs/remote-management/decisoes.md](docs/remote-management/decisoes.md) ·
 Agente: [agent/README.md](agent/README.md)
 
-## Fase atual: 1 — Fundação (critérios validados; falta só o teste com reinício do computador)
+## Fase atual: 1 — Fundação (**aceita** em 2026-12-09; Fase 2 liberada)
 
 | # | Item | Status |
 |---|---|---|
@@ -29,7 +29,7 @@ Agente: [agent/README.md](agent/README.md)
 | Critério | Status |
 |---|---|
 | Instalador EXE funciona | **Validado** — instalação e desinstalação silenciosas nesta máquina; recusa endereço `http://` remoto e primeira instalação sem token, sem deixar sobras |
-| Serviço inicia automaticamente | **Validado em parte** — instalado com início automático e iniciado pelo instalador; processo morto → Windows reiniciou em ~61 s. **Falta:** reiniciar o computador com o agente instalado |
+| Serviço inicia automaticamente | **Validado** — instalado com início automático e iniciado pelo instalador; processo morto → Windows reiniciou em ~61 s; computador reiniciado com o agente instalado → serviço subiu sozinho no boot e voltou Online 1 s depois de a API subir |
 | Computador consegue se registrar | **Validado** — agente real nesta máquina (Windows 11 Pro 26H2) e testes de contrato |
 | Backend reconhece o equipamento | **Validado** |
 | Equipamento aparece na interface web | **Validado** — agente real aparece na tela Dispositivos (Edge, dados reais); ao parar o agente, a tela passa a Offline |
@@ -64,12 +64,19 @@ o token em texto puro no log do MSI (entrega pela tabela Registry) — corrigido
 - O token de instalação consumido sem que o agente consiga gravar o estado (queda de energia exatamente nesse
   instante) exige um token novo — documentado, aceitável.
 - Banco de desenvolvimento local: registros "DESKTOP-VF9B2T8" das validações (os do teste do instalador ficaram revogados).
+- A primeira tentativa do teste com reinício falhou: no boot, o `JpHelpDesk.Agent.exe` não existia mais (o agente
+  tinha rodado e encerrado normalmente; o Defender não detectou nada). A causa provável é uma exclusão agendada para
+  o boot deixada por uma rodada anterior do teste de aceite. Não foi comprovada, porque os logs daquela rodada já
+  tinham sido apagados. Cinco ciclos de instalar/desinstalar com o serviço online não reproduziram o problema, e a
+  segunda tentativa, partindo de uma máquina limpa, passou. O teste de reinício agora confere antes do boot que
+  nenhuma exclusão pendente atinge o agente. Se o sintoma voltar, inspecionar `PendingFileRenameOperations` logo
+  após a desinstalação.
 
 ## Próximas etapas da Fase 1
 
-1. Teste com reinício: instalar o agente, reiniciar o computador e conferir que ele volta Online sozinho.
-2. Com isso, declarar a Fase 1 aceita e liberar a Fase 2 (Inventário).
+1. ~~Teste com reinício~~ — **passou** em 2026-12-09.
+2. ~~Declarar a Fase 1 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-09.
 
-## Próximas fases (bloqueadas até o aceite da Fase 1)
+## Próximas fases (a Fase 2 está liberada; as seguintes dependem do aceite da anterior)
 
 2 Inventário · 3 Terminal remoto · 4 Acesso remoto (WebRTC) · 5 Recursos RMM
