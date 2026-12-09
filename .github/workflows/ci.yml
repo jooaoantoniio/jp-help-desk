@@ -83,7 +83,7 @@ jobs:
           retention-days: 14
 
   frontend:
-    name: Frontend (58 testes + build)
+    name: Frontend (79 testes + build)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:

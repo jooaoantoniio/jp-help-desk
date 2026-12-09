@@ -43,6 +43,12 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/chamado-form/chamado-form').then((m) => m.ChamadoForm),
       },
       {
+        path: 'dispositivos',
+        title: 'Dispositivos | JP Help Desk',
+        canActivate: [perfilGuard('ADMIN', 'TECNICO')],
+        loadComponent: () => import('./pages/dispositivos/dispositivos').then((m) => m.Dispositivos),
+      },
+      {
         path: 'usuarios',
         title: 'Usuários | JP Help Desk',
         canActivate: [perfilGuard('ADMIN')],

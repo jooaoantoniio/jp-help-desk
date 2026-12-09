@@ -1,0 +1,171 @@
+<div class="page-header">
+  <div>
+    <h1>Dispositivos</h1>
+    <p>Computadores com o agente do JP Help Desk instalado. O status é atualizado a cada 15 segundos.</p>
+  </div>
+  @if (ehAdmin()) {
+    <button mat-flat-button type="button" (click)="abrirTokens()">
+      <mat-icon>key</mat-icon>
+      Tokens de instalação
+    </button>
+  }
+</div>
+
+<div class="resumo" aria-live="polite">
+  @let r = resumo.value();
+  <div class="card resumo__item">
+    <span class="resumo__rotulo">Em uso</span>
+    <strong class="resumo__valor" data-testid="resumo-total">{{ r?.total ?? '–' }}</strong>
+  </div>
+  <div class="card resumo__item">
+    <span class="resumo__rotulo"><span class="ponto ponto--online" aria-hidden="true"></span>Online</span>
+    <strong class="resumo__valor" data-testid="resumo-online">{{ r?.online ?? '–' }}</strong>
+  </div>
+  <div class="card resumo__item">
+    <span class="resumo__rotulo"><span class="ponto ponto--offline" aria-hidden="true"></span>Offline</span>
+    <strong class="resumo__valor" data-testid="resumo-offline">{{ r?.offline ?? '–' }}</strong>
+  </div>
+</div>
+
+<div class="card filtros">
+  <mat-form-field appearance="outline" class="filtros__busca" subscriptSizing="dynamic">
+    <mat-label>Buscar por nome, domínio ou sistema</mat-label>
+    <mat-icon matPrefix>search</mat-icon>
+    <input matInput [formControl]="busca" />
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Status</mat-label>
+    <mat-select [(value)]="status">
+      <mat-option value="todos">Todos</mat-option>
+      <mat-option value="online">Online</mat-option>
+      <mat-option value="offline">Offline</mat-option>
+    </mat-select>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Situação</mat-label>
+    <mat-select [(value)]="situacao">
+      <mat-option value="em-uso">Em uso</mat-option>
+      <mat-option value="revogados">Revogados</mat-option>
+      <mat-option value="todos">Todos</mat-option>
+    </mat-select>
+  </mat-form-field>
+</div>
+
+<section class="card resultados" aria-live="polite">
+  @if (dispositivos.isLoading()) {
+    <mat-progress-bar mode="indeterminate" class="resultados__progresso" />
+  }
+
+  @if (dispositivos.error()) {
+    <div class="resultados__estado" role="alert">
+      <mat-icon aria-hidden="true">cloud_off</mat-icon>
+      <p>{{ mensagemErro() }}</p>
+      <button mat-stroked-button type="button" (click)="atualizar()">Tentar novamente</button>
+    </div>
+  } @else if (dispositivos.hasValue()) {
+    @let resultado = dispositivos.value();
+
+    @if (resultado.totalItens === 0) {
+      <div class="resultados__estado">
+        <mat-icon aria-hidden="true">devices</mat-icon>
+        @if (filtrando()) {
+          <p>Nenhum computador encontrado com esses filtros.</p>
+          <button mat-stroked-button type="button" (click)="limparFiltros()">Limpar filtros</button>
+        } @else {
+          <p>Nenhum computador registrado ainda.</p>
+          @if (ehAdmin()) {
+            <p class="resultados__dica">Crie um token de instalação e use-o ao instalar o agente no computador.</p>
+          }
+        }
+      </div>
+    } @else {
+      <div class="tabela">
+        <table mat-table [dataSource]="resultado.itens">
+          <ng-container matColumnDef="dispositivo">
+            <th mat-header-cell *matHeaderCellDef>Computador</th>
+            <td mat-cell *matCellDef="let d">
+              <span class="tabela__principal">{{ d.hostname }}</span>
+              <span class="tabela__secundario">{{ d.dominio ?? 'Grupo de trabalho' }} · {{ d.ultimoIp ?? 'IP desconhecido' }}</span>
+              @if (ehMobile()) {
+                <span class="badges">
+                  <ng-container *ngTemplateOutlet="statusBadge; context: { $implicit: d }" />
+                  <span class="tabela__secundario">{{ d.sistemaOperacional }}</span>
+                </span>
+              }
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="status">
+            <th mat-header-cell *matHeaderCellDef>Status</th>
+            <td mat-cell *matCellDef="let d">
+              <ng-container *ngTemplateOutlet="statusBadge; context: { $implicit: d }" />
+              <span class="tabela__secundario" [matTooltip]="(d.ultimoContatoEm | date: 'dd/MM/yyyy HH:mm:ss') ?? ''">
+                Último contato: {{ ultimoContato(d) }}
+              </span>
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="sistema">
+            <th mat-header-cell *matHeaderCellDef>Sistema</th>
+            <td mat-cell *matCellDef="let d">
+              <span class="tabela__principal tabela__principal--normal">{{ d.sistemaOperacional }}</span>
+              <span class="tabela__secundario">
+                {{ d.versaoSistema }} · {{ d.arquitetura }}
+                @if (d.tipoInstalacao === 'Server Core') {
+                  · <span class="core">Server Core</span>
+                }
+              </span>
+            </td>
+          </ng-container>
+
+          <ng-container matColumnDef="agente">
+            <th mat-header-cell *matHeaderCellDef>Agente</th>
+            <td mat-cell *matCellDef="let d" class="tabela__data">v{{ d.versaoAgente }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="acoes">
+            <th mat-header-cell *matHeaderCellDef class="tabela__acoes"><span class="sr-only">Ações</span></th>
+            <td mat-cell *matCellDef="let d" class="tabela__acoes">
+              <div class="tabela__botoes">
+                <button mat-icon-button type="button" (click)="abrirDetalhes(d)" matTooltip="Detalhes e logs"
+                  [attr.aria-label]="'Detalhes de ' + d.hostname">
+                  <mat-icon>info</mat-icon>
+                </button>
+                @if (ehAdmin() && d.ativo) {
+                  <button mat-icon-button type="button" (click)="revogar(d)" matTooltip="Revogar"
+                    [attr.aria-label]="'Revogar ' + d.hostname">
+                    <mat-icon>block</mat-icon>
+                  </button>
+                }
+              </div>
+            </td>
+          </ng-container>
+
+          <tr mat-header-row *matHeaderRowDef="colunas()"></tr>
+          <tr mat-row *matRowDef="let d; columns: colunas()" [class.tabela__inativa]="!d.ativo"></tr>
+        </table>
+      </div>
+
+      <mat-paginator
+        [length]="resultado.totalItens"
+        [pageIndex]="pagina() - 1"
+        [pageSize]="tamanhoPagina()"
+        [pageSizeOptions]="[10, 20, 50]"
+        (page)="paginar($event)"
+        aria-label="Paginação dos dispositivos"
+      />
+    }
+  }
+</section>
+
+<ng-template #statusBadge let-d>
+  @if (!d.ativo) {
+    <span class="badge status-cancelado">Revogado</span>
+  } @else if (d.online) {
+    <span class="badge situacao-ativo"><span class="ponto ponto--online" aria-hidden="true"></span>Online</span>
+  } @else {
+    <span class="badge situacao-inativo"><span class="ponto ponto--offline" aria-hidden="true"></span>Offline</span>
+  }
+</ng-template>

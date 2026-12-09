@@ -21,7 +21,7 @@ Agente: [agent/README.md](agent/README.md)
 | 9 | Reconexão automática | **Feito e validado** — espera exponencial 1→60 s com variação; queda real da API testada |
 | 10 | Logs locais e remotos | **Feito** — arquivo diário, Event Log, envio de avisos/erros com fila durante quedas |
 | 11 | Integrar registro ao backend atual | **Feito** |
-| 12 | Tela de inventário no HelpDesk Web | **Pendente** |
+| 12 | Tela de inventário no HelpDesk Web | **Feito e validado** — tela "Dispositivos" (lista, online/offline a cada 15 s, detalhes, logs do agente, auditoria, tokens de instalação, revogação) |
 | — | Instalador EXE (WiX 7) | **Pendente** — aguarda aceite da EULA OSMF pelo responsável (ADR-009) |
 
 ### Critérios de aceite da Fase 1
@@ -32,7 +32,7 @@ Agente: [agent/README.md](agent/README.md)
 | Serviço inicia automaticamente | Pendente (depende do instalador: tipo de início automático + recuperação) |
 | Computador consegue se registrar | **Validado** — agente real nesta máquina (Windows 11 Pro 26H2) e testes de contrato |
 | Backend reconhece o equipamento | **Validado** |
-| Equipamento aparece na interface web | Pendente (tela) — já aparece na API `/api/dispositivos` |
+| Equipamento aparece na interface web | **Validado** — agente real aparece na tela Dispositivos (Edge, dados reais); ao parar o agente, a tela passa a Offline |
 | Status online/offline funciona | **Validado** (testes + execução real) |
 | Reconexão após interrupção de rede | **Validado** — API derrubada por 20 s, reconexão sozinha (1,2 s → 2,2 s → 4 s → 9,5 s) e logs do período entregues; falta repetir instalado como serviço |
 | Credenciais individuais protegidas | **Validado em teste** (chave não exportável; token removido do disco; só hash/chave pública no servidor); falta conferir a chave de máquina instalada como serviço |
@@ -43,9 +43,10 @@ Agente: [agent/README.md](agent/README.md)
 |---|---|---|
 | Backend (`dotnet test --solution backend/JpHelpDesk.slnx`) | 103 (76 originais + 22 Remote Management + 5 contrato com o agente real) | todos passando, 5 execuções seguidas |
 | Agente (`dotnet test --solution agent/HelpDesk.Agent.slnx`) | 50 | 49 passando, 1 ignorado localmente (ACL exige administrador; roda no CI) |
+| Frontend (`npx ng test --watch=false`) | 79 (58 originais + 21 da tela Dispositivos) | todos passando |
 
 Testes de mutação: desligar o uso único do desafio, a checagem de revogação, a remoção do token do disco
-ou a reconexão faz testes falharem.
+ou a reconexão faz testes falharem. No frontend, liberar as ações de administrador para o técnico faz teste falhar.
 
 CI: novo job `Windows Agent` (windows-latest: build, testes e publish self-contained win-x64 como artefato).
 
@@ -61,10 +62,9 @@ CI: novo job `Windows Agent` (windows-latest: build, testes e publish self-conta
 
 ## Próximas etapas da Fase 1
 
-1. Tela "Dispositivos" no HelpDesk Web (lista, status online/offline, tokens de instalação, revogação, logs).
-2. Instalador WiX 7 (bundle EXE + MSI): serviço automático como LocalSystem, recuperação em falha, `agent.json`
+1. Instalador WiX 7 (bundle EXE + MSI): serviço automático como LocalSystem, recuperação em falha, `agent.json`
    com URL/token, ACL da pasta, fonte do Event Log, desinstalação limpa (incluindo a chave).
-3. Teste de aceite instalado como serviço nesta máquina (exige UAC): instalar, reiniciar, derrubar a rede, revogar.
+2. Teste de aceite instalado como serviço nesta máquina (exige UAC): instalar, reiniciar, derrubar a rede, revogar.
 
 ## Próximas fases (bloqueadas até o aceite da Fase 1)
 

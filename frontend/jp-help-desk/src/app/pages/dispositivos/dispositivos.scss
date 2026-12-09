@@ -1,0 +1,78 @@
+@use 'listagem';
+
+.resumo {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.resumo__item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 18px;
+}
+
+.resumo__rotulo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--jp-text-muted);
+  font-size: 13px;
+}
+
+.resumo__valor {
+  font-size: 26px;
+  font-weight: 600;
+}
+
+.resultados__dica {
+  font-size: 13px;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tabela__principal--normal {
+  font-weight: 400;
+}
+
+.core {
+  font-weight: 600;
+}
+
+// Ponto colorido do status (a cor nunca é a única informação: o texto "Online/Offline" acompanha).
+.ponto {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+}
+
+.ponto--online {
+  background: var(--jp-status-resolvido-fg);
+}
+
+.ponto--offline {
+  background: var(--jp-text-muted);
+}
+
+@media (max-width: 599.98px) {
+  .resumo {
+    gap: 8px;
+  }
+
+  .resumo__item {
+    padding: 10px 12px;
+  }
+
+  .resumo__valor {
+    font-size: 20px;
+  }
+}

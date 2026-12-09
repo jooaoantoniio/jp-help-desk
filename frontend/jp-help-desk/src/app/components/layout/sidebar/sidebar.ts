@@ -15,6 +15,7 @@ interface ItemMenu {
 const ITENS: ItemMenu[] = [
   { rotulo: 'Dashboard', icone: 'dashboard', rota: '/dashboard' },
   { rotulo: 'Chamados', icone: 'confirmation_number', rota: '/chamados' },
+  { rotulo: 'Dispositivos', icone: 'computer', rota: '/dispositivos', perfis: ['ADMIN', 'TECNICO'] },
   { rotulo: 'Usuários', icone: 'group', rota: '/usuarios', perfis: ['ADMIN'] },
   { rotulo: 'Categorias', icone: 'category', rota: '/categorias', perfis: ['ADMIN'] },
   { rotulo: 'Meu perfil', icone: 'person', rota: '/perfil' },
