@@ -31,6 +31,11 @@ public class AgentesHub(
     {
         var id = DispositivoId();
         conexoes.Conectar(id, Context.ConnectionId, Context.Abort);
+
+        // Revogação concorrente: se o ADMIN revogou entre a validação do token e o registro acima,
+        // o "derrubar" da revogação não encontrou esta conexão — então ela mesma se encerra aqui.
+        await GarantirAtivoAsync(id);
+
         await dispositivos.RegistrarContatoAsync(id, timeProvider.GetUtcNow(), Ip(), Context.ConnectionAborted);
         logger.LogInformation("Agente {DispositivoId} conectado ({ConexaoId})", id, Context.ConnectionId);
         await base.OnConnectedAsync();

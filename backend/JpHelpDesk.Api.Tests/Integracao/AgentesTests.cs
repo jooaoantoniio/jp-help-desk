@@ -163,9 +163,13 @@ public class AgentesTests(ApiFactory api)
         await using var agente = await new AgenteDeTeste(api).RegistrarComTokenNovoAsync();
         var conexao = await agente.ConectarAsync(await agente.ObterTokenAsync());
 
-        var online = await agente.ObterComoEquipeAsync();
-        Assert.True(online.GetProperty("online").GetBoolean());
-        Assert.NotEqual(System.Text.Json.JsonValueKind.Null, online.GetProperty("ultimoContatoEm").ValueKind);
+        // O StartAsync do cliente retorna no handshake; o OnConnectedAsync do servidor termina logo depois.
+        await EsperarAsync(async () =>
+        {
+            var online = await agente.ObterComoEquipeAsync();
+            return online.GetProperty("online").GetBoolean()
+                && online.GetProperty("ultimoContatoEm").ValueKind != System.Text.Json.JsonValueKind.Null;
+        });
 
         await conexao.StopAsync();
 
@@ -213,6 +217,7 @@ public class AgentesTests(ApiFactory api)
         var conexao = await agente.ConectarAsync(token);
         var fechou = new TaskCompletionSource();
         conexao.Closed += _ => { fechou.TrySetResult(); return Task.CompletedTask; };
+        await EsperarAsync(async () => (await agente.ObterComoEquipeAsync()).GetProperty("online").GetBoolean());
 
         var admin = await api.ClienteComoAsync(ApiFactory.Admin);
         await (await admin.DeleteAsync($"/api/dispositivos/{agente.DispositivoId}")).EsperarAsync(HttpStatusCode.NoContent);
