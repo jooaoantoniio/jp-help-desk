@@ -21,6 +21,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\JpHelpDesk.Api\JpHelpDesk.Api.csproj" />
+    <!-- Testes de contrato: o cliente real do Windows Agent contra esta API (AgenteRealTests). -->
+    <ProjectReference Include="..\..\agent\src\HelpDesk.Agent.Communication\HelpDesk.Agent.Communication.csproj" />
   </ItemGroup>
 
   <ItemGroup>

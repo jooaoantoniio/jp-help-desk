@@ -1,0 +1,51 @@
+# JP Help Desk — Windows Agent
+
+Serviço Windows instalado nos computadores gerenciados. Registra o computador no HelpDesk, mantém um canal
+WSS autenticado com o backend, envia heartbeat e reconecta sozinho após quedas de rede.
+Arquitetura e decisões: [docs/remote-management](../docs/remote-management/).
+
+## Projetos
+
+| Projeto | Conteúdo |
+|---|---|
+| `src/HelpDesk.Agent.Core` | Configuração e validação do servidor, chave CNG não exportável, estado, ACL da pasta de dados, dados do Windows, contratos |
+| `src/HelpDesk.Agent.Communication` | Cliente HTTPS (registro, desafio-resposta), `AgenteRuntime` (WSS/SignalR, heartbeat, reconexão, revogação), logs remotos |
+| `src/HelpDesk.Agent.Service` | Windows Service (`JpHelpDeskAgent`), log em arquivo e Event Log |
+| `tests/HelpDesk.Agent.Tests` | Testes no Windows (CNG, registro, ACL, decisões do runtime, logs) |
+
+O teste de contrato com a API real está no backend: `backend/JpHelpDesk.Api.Tests/Integracao/AgenteRealTests.cs`.
+
+## Arquivos na máquina
+
+| Caminho | Conteúdo |
+|---|---|
+| `%ProgramData%\JpHelpDesk\Agent\agent.json` | `servidorUrl` e, até o registro, `tokenRegistro` (gravado pelo instalador) |
+| `%ProgramData%\JpHelpDesk\Agent\estado.json` | ID do dispositivo (não é segredo) |
+| `%ProgramData%\JpHelpDesk\Agent\logs\` | Logs diários, 14 dias |
+| Repositório de chaves da máquina (CNG) | Chave `JpHelpDesk.Agent.Identidade` — ECDSA P-256, não exportável |
+
+A pasta `%ProgramData%\JpHelpDesk\Agent` fica restrita a SYSTEM e Administradores.
+
+## Rodar em desenvolvimento (sem administrador)
+
+```powershell
+# 1. API local rodando (http://localhost:5288) e um token criado por um ADMIN:
+#    POST /api/dispositivos/tokens-registro
+# 2. Configuração de desenvolvimento
+$dados = "$env:LOCALAPPDATA\JpHelpDesk\AgentDev"
+New-Item -ItemType Directory -Force $dados | Out-Null
+@{ servidorUrl = 'http://localhost:5288'; tokenRegistro = 'jpa_...' } | ConvertTo-Json | Out-File "$dados\agent.json" -Encoding ascii
+# 3. Executar
+$env:DOTNET_ENVIRONMENT = 'Development'
+dotnet run --project agent/src/HelpDesk.Agent.Service
+```
+
+Em `Development` a chave fica no perfil do usuário, a pasta não recebe ACL e `http://localhost` é aceito.
+Fora disso, o agente exige `https://` e precisa rodar como serviço (SYSTEM) ou administrador.
+
+## Testes e publicação
+
+```powershell
+dotnet test --solution agent/HelpDesk.Agent.slnx
+dotnet publish agent/src/HelpDesk.Agent.Service -c Release -r win-x64   # executável único, self-contained
+```

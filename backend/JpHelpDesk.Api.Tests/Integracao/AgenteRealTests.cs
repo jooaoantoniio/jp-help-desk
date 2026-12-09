@@ -1,0 +1,249 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using HelpDesk.Agent.Communication;
+using HelpDesk.Agent.Core.Armazenamento;
+using HelpDesk.Agent.Core.Configuracao;
+using HelpDesk.Agent.Core.Contratos;
+using HelpDesk.Agent.Core.Identidade;
+using HelpDesk.Agent.Core.Sistema;
+using JpHelpDesk.Api.Services.Agentes;
+using Microsoft.AspNetCore.Http.Connections.Client;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace JpHelpDesk.Api.Tests.Integracao;
+
+/// <summary>
+/// Contrato agente ↔ backend: o AgenteRuntime real do Windows Agent (HelpDesk.Agent.Communication)
+/// contra a API real. Só a chave (em memória em vez do CNG) e o transporte (servidor em memória
+/// em vez de rede) são substituídos.
+/// </summary>
+public class AgenteRealTests(ApiFactory api)
+{
+    [Fact]
+    public async Task Agente_registra_conecta_aparece_online_e_apaga_o_token()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api);
+
+        await agente.EsperarSituacaoAsync(SituacaoAgente.Conectado);
+
+        Assert.Null(agente.Configuracao.Atual.TokenRegistro);
+        Assert.NotNull(agente.Estado.Atual);
+        await Esperar.AteAsync(async () => (await agente.ObterComoEquipeAsync()).GetProperty("online").GetBoolean());
+        var dispositivo = await agente.ObterComoEquipeAsync();
+        Assert.Equal("PC-AGENTE-REAL", dispositivo.GetProperty("hostname").GetString());
+        Assert.Equal("Server", dispositivo.GetProperty("tipoInstalacao").GetString());
+    }
+
+    [Fact]
+    public async Task Heartbeat_atualiza_o_ultimo_contato_e_logs_chegam_ao_servidor()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api, heartbeatSegundos: 1);
+        await agente.EsperarSituacaoAsync(SituacaoAgente.Conectado);
+        // O servidor grava o primeiro contato no OnConnectedAsync, logo após o handshake.
+        await Esperar.AteAsync(async () =>
+            (await agente.ObterComoEquipeAsync()).GetProperty("ultimoContatoEm").ValueKind == JsonValueKind.String);
+        var primeiroContato = (await agente.ObterComoEquipeAsync()).GetProperty("ultimoContatoEm").GetDateTimeOffset();
+
+        agente.Logs.Enfileirar(new LogAgenteEntrada("ERROR", "Teste.Real", "Falha enviada pelo agente real", DateTimeOffset.UtcNow));
+
+        await Esperar.AteAsync(async () =>
+            (await agente.ObterComoEquipeAsync()).GetProperty("ultimoContatoEm").GetDateTimeOffset() > primeiroContato);
+        await Esperar.AteAsync(async () =>
+        {
+            var logs = await agente.ListarLogsAsync();
+            return logs.Any(l => l.GetProperty("mensagem").GetString() == "Falha enviada pelo agente real");
+        });
+    }
+
+    [Fact]
+    public async Task Queda_da_conexao_reconecta_automaticamente()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api);
+        await agente.EsperarSituacaoAsync(SituacaoAgente.Conectado);
+        await Esperar.AteAsync(async () => (await agente.ObterComoEquipeAsync()).GetProperty("online").GetBoolean());
+        Assert.Equal(1, agente.Runtime.ConexoesEstabelecidas);
+
+        // Simula a queda da rede: o servidor perde a conexão sem que o dispositivo seja revogado.
+        var conexoes = api.Services.GetRequiredService<ConexoesAgentes>();
+        Assert.Equal(1, conexoes.Derrubar(agente.Runtime.DispositivoId!.Value));
+
+        await Esperar.AteAsync(() => Task.FromResult(agente.Runtime.ConexoesEstabelecidas == 2));
+        await agente.EsperarSituacaoAsync(SituacaoAgente.Conectado);
+        await Esperar.AteAsync(async () => (await agente.ObterComoEquipeAsync()).GetProperty("online").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Revogado_pelo_admin_o_agente_para_e_nao_reconecta()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api);
+        await agente.EsperarSituacaoAsync(SituacaoAgente.Conectado);
+        await Esperar.AteAsync(async () => (await agente.ObterComoEquipeAsync()).GetProperty("online").GetBoolean());
+
+        var admin = await api.ClienteComoAsync(ApiFactory.Admin);
+        await (await admin.DeleteAsync($"/api/dispositivos/{agente.Runtime.DispositivoId}")).EsperarAsync(HttpStatusCode.NoContent);
+
+        await agente.EsperarSituacaoAsync(SituacaoAgente.Revogado);
+        Assert.Equal(1, agente.Runtime.ConexoesEstabelecidas);
+        Assert.False((await agente.ObterComoEquipeAsync()).GetProperty("online").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Token_de_instalacao_invalido_deixa_o_agente_aguardando_configuracao()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api, token: "jpa_token-invalido");
+
+        await agente.EsperarSituacaoAsync(SituacaoAgente.ConfiguracaoInvalida);
+
+        Assert.Null(agente.Estado.Atual);
+        Assert.Equal("jpa_token-invalido", agente.Configuracao.Atual.TokenRegistro);
+    }
+
+    /// <summary>Um agente real rodando em segundo plano durante o teste.</summary>
+    private sealed class AgenteEmExecucao : IAsyncDisposable
+    {
+        private readonly ApiFactory _api;
+        private readonly CancellationTokenSource _cancelamento = new();
+        private readonly List<SituacaoAgente> _historico = [];
+        private Task _execucao = Task.CompletedTask;
+
+        private AgenteEmExecucao(ApiFactory api, string token, int heartbeatSegundos)
+        {
+            _api = api;
+            Configuracao = new ConfiguracaoFixa(new ConfiguracaoAgente("http://localhost/", token));
+            Runtime = new AgenteRuntime(
+                new OpcoesAgente
+                {
+                    PermitirHttpLocal = true,
+                    IntervaloHeartbeatSegundos = heartbeatSegundos,
+                    AtrasoInicialReconexaoSegundos = 0.1,
+                    AtrasoMaximoReconexaoSegundos = 0.5
+                },
+                Configuracao, Estado, new ProvedorChaveMemoria(), new SistemaFixo(), Logs,
+                new TransporteTestServer(api), TimeProvider.System, NullLogger<AgenteRuntime>.Instance);
+            Runtime.SituacaoAlterada += s => { lock (_historico) { _historico.Add(s); } };
+        }
+
+        public AgenteRuntime Runtime { get; }
+        public ConfiguracaoFixa Configuracao { get; }
+        public EstadoMemoria Estado { get; } = new();
+        public FilaLogsRemotos Logs { get; } = new();
+
+        public static async Task<AgenteEmExecucao> IniciarAsync(ApiFactory api, string? token = null, int heartbeatSegundos = 30)
+        {
+            var agente = new AgenteEmExecucao(api, token ?? await AgenteDeTeste.CriarTokenRegistroAsync(api), heartbeatSegundos);
+            agente._execucao = agente.Runtime.ExecutarAsync(agente._cancelamento.Token);
+            return agente;
+        }
+
+        public Task EsperarSituacaoAsync(SituacaoAgente situacao) =>
+            Esperar.AteAsync(() => Task.FromResult(Runtime.Situacao == situacao), segundos: 15);
+
+        public async Task<JsonElement> ObterComoEquipeAsync()
+        {
+            var tecnico = await _api.ClienteComoAsync(ApiFactory.Tecnico);
+            return await (await tecnico.GetAsync($"/api/dispositivos/{Runtime.DispositivoId}")).EsperarAsync(HttpStatusCode.OK);
+        }
+
+        public async Task<JsonElement[]> ListarLogsAsync()
+        {
+            var tecnico = await _api.ClienteComoAsync(ApiFactory.Tecnico);
+            var pagina = await tecnico.GetFromJsonAsync<JsonElement>($"/api/dispositivos/{Runtime.DispositivoId}/logs");
+            return [.. pagina.GetProperty("itens").EnumerateArray()];
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _cancelamento.CancelAsync();
+            await _execucao.WaitAsync(TimeSpan.FromSeconds(15));
+            _cancelamento.Dispose();
+        }
+    }
+
+    private sealed class TransporteTestServer(ApiFactory api) : ITransporteAgente
+    {
+        public HttpMessageHandler CriarHandler() => api.Server.CreateHandler();
+
+        public void ConfigurarHub(HttpConnectionOptions opcoes)
+        {
+            opcoes.HttpMessageHandlerFactory = _ => api.Server.CreateHandler();
+            opcoes.WebSocketFactory = async (contexto, ct) =>
+            {
+                // Mesmo cabeçalho que o cliente WebSocket real envia (o token vem do desafio-resposta do agente).
+                var token = await contexto.Options.AccessTokenProvider!();
+                var cliente = api.Server.CreateWebSocketClient();
+                cliente.ConfigureRequest = requisicao => requisicao.Headers.Authorization = $"Bearer {token}";
+                return await cliente.ConnectAsync(contexto.Uri, ct);
+            };
+        }
+    }
+
+    private sealed class ProvedorChaveMemoria : IProvedorChave
+    {
+        private ECDsa? _ecdsa;
+
+        public bool Existe() => _ecdsa is not null;
+
+        public IChaveAgente ObterOuCriar() => new Chave(_ecdsa ??= ECDsa.Create(ECCurve.NamedCurves.nistP256));
+
+        public void Excluir() => _ecdsa = null;
+
+        private sealed class Chave(ECDsa ecdsa) : IChaveAgente
+        {
+            public byte[] ChavePublica => ecdsa.ExportSubjectPublicKeyInfo();
+
+            public byte[] Assinar(byte[] dados) => ecdsa.SignData(dados, HashAlgorithmName.SHA256);
+
+            public void Dispose()
+            {
+            }
+        }
+    }
+
+    private sealed class ConfiguracaoFixa(ConfiguracaoAgente inicial) : IFonteConfiguracao
+    {
+        public ConfiguracaoAgente Atual { get; private set; } = inicial;
+
+        public ConfiguracaoAgente Ler() => Atual;
+
+        public void RemoverTokenRegistro() => Atual = Atual with { TokenRegistro = null };
+    }
+
+    private sealed class EstadoMemoria : IRepositorioEstado
+    {
+        public EstadoAgente? Atual { get; private set; }
+
+        public EstadoAgente? Ler() => Atual;
+
+        public void Salvar(EstadoAgente estado) => Atual = estado;
+
+        public void Apagar() => Atual = null;
+    }
+
+    private sealed class SistemaFixo : IInformacoesSistema
+    {
+        public IdentificacaoAgente Obter() =>
+            new("PC-AGENTE-REAL", "empresa.local", "Microsoft Windows Server 2019 Standard", "10.0.17763.1", "Server", "X64", "1.0.0");
+    }
+}
+
+internal static class Esperar
+{
+    public static async Task AteAsync(Func<Task<bool>> condicao, int segundos = 10)
+    {
+        var limite = DateTime.UtcNow.AddSeconds(segundos);
+        while (DateTime.UtcNow < limite)
+        {
+            if (await condicao())
+            {
+                return;
+            }
+
+            await Task.Delay(100);
+        }
+
+        Assert.Fail($"A condição não foi atendida em {segundos} segundos.");
+    }
+}

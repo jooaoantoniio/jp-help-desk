@@ -59,6 +59,52 @@ em 2000 caracteres), armazenado em `LogsAgente`.
 **Decisão:** sem banco paralelo. Quatro tabelas no banco do HelpDesk, migration só aditiva.
 A auditoria não tem FK para `Dispositivos` para sobreviver a qualquer limpeza futura.
 
+## ADR-009 — Instalador com WiX Toolset: versão e licença (2026-12-09)
+
+**Contexto:** o instalador EXE é critério de aceite da Fase 1; a ferramenta escolhida pelo responsável do projeto é o WiX.
+**Avaliação (NuGet e github.com/wixtoolset/wix, consultados em 2026-12-09):**
+
+| Versão | Situação | Licença |
+|---|---|---|
+| **7.0.1** | estável mais recente (`WixToolset.Sdk`, extensões Util/Bal/NetFx 7.0.1) | código MS-RL + EULA OSMF, aceite explícito obrigatório (`AcceptEula=wix7`) |
+| 6.0.2 | linha anterior | código MS-RL + EULA OSMF (introduzida no v6) |
+| 5.x | sem OSMF | código MS-RL; linha antiga, sem correções novas |
+
+- **Código-fonte:** continua sob **MS-RL** (licença open source aprovada pela OSI).
+- **EULA OSMF (Open Source Maintenance Fee):** cobre os **binários pré-compilados**. A taxa vale para quem usa o WiX em
+  **atividade geradora de receita** e tem **faturamento anual ≥ US$ 10.000**; abaixo disso, isento. Não é taxa de licença
+  do código. Pagamento via GitHub Sponsors do projeto.
+- **Aceite:** propriedade `<AcceptEula>wix7</AcceptEula>` no `.wixproj` (CI) ou `wix eula accept wix7` na máquina.
+
+**Decisão:** WiX **7.0.1** via MSBuild SDK (`WixToolset.Sdk`): sem instalar nada no Windows, build reproduzível no CI.
+Pacote: **MSI** (serviço, ACLs, política de recuperação, desinstalação limpa) dentro de um **bundle EXE** (Burn),
+que é o formato pedido. **Pendente:** o aceite da EULA OSMF é um ato do responsável pelo projeto — não feito
+automaticamente. Se o projeto passar a gerar receita acima do limite, a taxa se aplica.
+
+## ADR-010 — Ciclo de vida do agente (2026-12-09)
+
+**Decisões:**
+- O `AgenteRuntime` nunca termina por erro: falhas de rede e 5xx/429 → nova tentativa com espera exponencial
+  (1 s → 60 s, ±20% aleatório para evitar todos os agentes reconectando juntos); conexão que durou mais de 1 min zera a contagem.
+- Reconexão própria (laço em volta de `StartAsync`) em vez de `WithAutomaticReconnect`: cobre também a **primeira**
+  conexão e renova o token de acesso a cada tentativa.
+- Recusas que dependem de pessoas (token de instalação inválido, dados recusados) → espera de 5 min, relendo `agent.json`.
+- Chave já registrada (409, estado local perdido) → nova chave e novo registro.
+- **Revogado (403)** → para de tentar e fica ocioso, sem encerrar o serviço (evita o Windows reiniciá-lo em loop).
+- Token de instalação: removido do `agent.json` logo após o registro (estado gravado antes, de forma atômica).
+- Endereço do servidor: **https obrigatório**; `http` só para localhost com `PermitirHttpLocal` (desenvolvimento).
+  Certificado validado pelo Windows, sem exceções.
+- Modo desenvolvimento (`DOTNET_ENVIRONMENT=Development`): chave no perfil do usuário e pasta sem ACL, para rodar
+  sem elevação. O `appsettings.Development.json` não é publicado.
+- Logs: arquivo diário (UTF-8 com BOM, 10 MB por arquivo, 14 dias), Event Log (avisos+, quando roda como serviço) e
+  envio ao servidor (avisos+, fila de 1000 em memória entregue após a reconexão).
+
+## ADR-011 — Revogação concorrente com a conexão (2026-12-09)
+
+**Contexto:** o cliente SignalR considera a conexão aberta no handshake; o `OnConnectedAsync` do servidor termina depois.
+Uma revogação nesse intervalo não encontrava a conexão para derrubar (ela só cairia no próximo heartbeat).
+**Decisão:** o hub registra a conexão e **em seguida** confere se o dispositivo continua ativo; se não, encerra.
+
 ## ADR-008 — Correção de dependências vulneráveis (2026-12-09)
 
 **Contexto:** o restore apontou `Microsoft.AspNetCore.SignalR.Common 10.0.12` (alta, GHSA-334f-vvp4-7g6p) e

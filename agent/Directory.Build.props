@@ -1,0 +1,15 @@
+<Project>
+  <!-- Configurações comuns a todos os projetos do Windows Agent. -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Analisador de plataforma (CA1416): código que só funciona no Windows precisa estar marcado. -->
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <Version>1.0.0</Version>
+    <Company>JP Help Desk</Company>
+    <Product>JP Help Desk Remote Agent</Product>
+    <Copyright>JP Help Desk</Copyright>
+  </PropertyGroup>
+</Project>

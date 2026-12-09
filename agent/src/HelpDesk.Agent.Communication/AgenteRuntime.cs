@@ -1,0 +1,414 @@
+using HelpDesk.Agent.Core.Armazenamento;
+using HelpDesk.Agent.Core.Configuracao;
+using HelpDesk.Agent.Core.Contratos;
+using HelpDesk.Agent.Core.Identidade;
+using HelpDesk.Agent.Core.Sistema;
+using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.Http.Connections.Client;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.Logging;
+
+namespace HelpDesk.Agent.Communication;
+
+/// <summary>Situação atual do agente (exposta para logs, testes e, no futuro, diagnóstico local).</summary>
+public enum SituacaoAgente
+{
+    Iniciando,
+    ConfiguracaoInvalida,
+    Registrando,
+    Conectando,
+    Conectado,
+    AguardandoReconexao,
+    Revogado,
+    Encerrado
+}
+
+/// <summary>
+/// Como abrir as conexões. Produção: <see cref="TransportePadrao"/> (TLS validado pelo Windows).
+/// Testes: servidor em memória.
+/// </summary>
+public interface ITransporteAgente
+{
+    HttpMessageHandler CriarHandler();
+    void ConfigurarHub(HttpConnectionOptions opcoes);
+}
+
+public sealed class TransportePadrao : ITransporteAgente
+{
+    // Validação de certificado padrão do Windows — sem exceções: certificado inválido = não conecta.
+    public HttpMessageHandler CriarHandler() => new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+        ConnectTimeout = TimeSpan.FromSeconds(15)
+    };
+
+    public void ConfigurarHub(HttpConnectionOptions opcoes)
+    {
+    }
+}
+
+/// <summary>
+/// Ciclo de vida do agente: configuração → identidade → registro → autenticação → canal WSS →
+/// heartbeat → (queda) → reconexão com espera crescente. Nunca termina por erro: só por cancelamento
+/// (parada do serviço). Revogado, fica parado aguardando reinstalação.
+/// </summary>
+public sealed class AgenteRuntime(
+    OpcoesAgente opcoes,
+    IFonteConfiguracao configuracao,
+    IRepositorioEstado estado,
+    IProvedorChave provedorChave,
+    IInformacoesSistema sistema,
+    FilaLogsRemotos filaLogs,
+    ITransporteAgente transporte,
+    TimeProvider tempo,
+    ILogger<AgenteRuntime> logger)
+{
+    private static readonly TimeSpan TimeoutChamadaHub = TimeSpan.FromSeconds(15);
+
+    private IChaveAgente? _chave;
+    private List<LogAgenteEntrada> _lotePendente = [];
+    private int _conexoesEstabelecidas;
+
+    public SituacaoAgente Situacao { get; private set; } = SituacaoAgente.Iniciando;
+    public Guid? DispositivoId { get; private set; }
+
+    /// <summary>Quantas vezes o canal foi aberto com sucesso (1 = primeira conexão; 2+ = reconexões).</summary>
+    public int ConexoesEstabelecidas => Volatile.Read(ref _conexoesEstabelecidas);
+
+    /// <summary>Disparado a cada mudança de situação.</summary>
+    public event Action<SituacaoAgente>? SituacaoAlterada;
+
+    public async Task ExecutarAsync(CancellationToken ct)
+    {
+        try
+        {
+            var servidor = await ObterServidorAsync(ct);
+            using var http = new HttpClient(transporte.CriarHandler(), disposeHandler: true)
+            {
+                BaseAddress = servidor,
+                Timeout = TimeSpan.FromSeconds(30)
+            };
+            var api = new ClienteApiAgente(http);
+
+            _chave = provedorChave.ObterOuCriar();
+            logger.LogInformation("Identidade carregada (chave {Escopo}).", opcoes.ChaveDeMaquina ? "da máquina" : "do usuário");
+
+            var id = await GarantirRegistroAsync(api, servidor, ct);
+            DispositivoId = id;
+
+            await ManterConexaoAsync(api, servidor, id, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            _chave?.Dispose();
+            Mudar(SituacaoAgente.Encerrado);
+        }
+    }
+
+    // ---------- Configuração ----------
+
+    private async Task<Uri> ObterServidorAsync(CancellationToken ct)
+    {
+        while (true)
+        {
+            try
+            {
+                return ValidadorServidor.Validar(configuracao.Ler().ServidorUrl, opcoes.PermitirHttpLocal);
+            }
+            catch (ConfiguracaoInvalidaException e)
+            {
+                Mudar(SituacaoAgente.ConfiguracaoInvalida);
+                logger.LogError("Configuração inválida: {Motivo} Nova leitura em {Minutos} min.", e.Message, opcoes.EsperaTokenRecusadoMinutos);
+                await Task.Delay(TimeSpan.FromMinutes(opcoes.EsperaTokenRecusadoMinutos), tempo, ct);
+            }
+        }
+    }
+
+    // ---------- Registro ----------
+
+    private async Task<Guid> GarantirRegistroAsync(ClienteApiAgente api, Uri servidor, CancellationToken ct)
+    {
+        var salvo = estado.Ler();
+        if (salvo is not null)
+        {
+            if (salvo.ServidorUrl == servidor.ToString())
+            {
+                logger.LogInformation("Dispositivo já registrado: {DispositivoId}.", salvo.DispositivoId);
+                return salvo.DispositivoId;
+            }
+
+            if (string.IsNullOrWhiteSpace(configuracao.Ler().TokenRegistro))
+            {
+                logger.LogWarning("O servidor configurado mudou ({Antigo} → {Novo}), mas não há token de instalação: mantendo o registro atual.",
+                    salvo.ServidorUrl, servidor);
+                return salvo.DispositivoId;
+            }
+
+            // Novo servidor com novo token: identidade nova (uma chave nunca é compartilhada entre servidores).
+            logger.LogWarning("Servidor alterado de {Antigo} para {Novo}: registrando novamente com nova chave.", salvo.ServidorUrl, servidor);
+            TrocarChave();
+        }
+
+        var tentativa = 0;
+        while (true)
+        {
+            var token = configuracao.Ler().TokenRegistro;
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                Mudar(SituacaoAgente.ConfiguracaoInvalida);
+                logger.LogError("Dispositivo não registrado e sem token de instalação em agent.json. Reinstale com um token. Nova leitura em {Minutos} min.",
+                    opcoes.EsperaTokenRecusadoMinutos);
+                await EsperarConfiguracaoAsync(ct);
+                continue;
+            }
+
+            try
+            {
+                Mudar(SituacaoAgente.Registrando);
+                var id = await api.RegistrarAsync(token.Trim(), _chave!, sistema.Obter(), ct);
+
+                // Ordem importa: primeiro o estado, depois apagar o token.
+                estado.Salvar(new EstadoAgente(id, servidor.ToString(), tempo.GetUtcNow()));
+                configuracao.RemoverTokenRegistro();
+
+                logger.LogInformation("Computador registrado no HelpDesk: {DispositivoId}. Token de instalação removido do disco.", id);
+                return id;
+            }
+            catch (ChaveJaRegistradaException e)
+            {
+                logger.LogWarning("{Motivo} Gerando nova chave e registrando de novo.", e.Message);
+                TrocarChave();
+            }
+            catch (RecusaServidorException e)
+            {
+                Mudar(SituacaoAgente.ConfiguracaoInvalida);
+                logger.LogError("{Motivo} Nova tentativa em {Minutos} min.", e.Message, opcoes.EsperaTokenRecusadoMinutos);
+                await EsperarConfiguracaoAsync(ct);
+            }
+            catch (Exception e) when (EhTransitoria(e, ct))
+            {
+                var atraso = Atraso(tentativa++);
+                logger.LogWarning("Servidor indisponível para registro ({Erro}). Nova tentativa em {Segundos:F0} s.", e.Message, atraso.TotalSeconds);
+                await Task.Delay(atraso, tempo, ct);
+            }
+        }
+    }
+
+    private void TrocarChave()
+    {
+        _chave?.Dispose();
+        provedorChave.Excluir();
+        _chave = provedorChave.ObterOuCriar();
+        estado.Apagar();
+    }
+
+    private Task EsperarConfiguracaoAsync(CancellationToken ct) =>
+        Task.Delay(TimeSpan.FromMinutes(opcoes.EsperaTokenRecusadoMinutos), tempo, ct);
+
+    // ---------- Canal WSS ----------
+
+    private async Task ManterConexaoAsync(ClienteApiAgente api, Uri servidor, Guid id, CancellationToken ct)
+    {
+        var tokens = new ProvedorTokenAcesso(api, id, () => _chave!, tempo);
+        TaskCompletionSource<Exception?>? fechamento = null;
+
+        await using var conexao = new HubConnectionBuilder()
+            .WithUrl(new Uri(servidor, ProtocoloAgente.RotaHub), o =>
+            {
+                // Só WebSocket (o servidor também só aceita WebSocket). Com https:// vira wss://.
+                o.Transports = HttpTransportType.WebSockets;
+                o.SkipNegotiation = true;
+                o.AccessTokenProvider = () => tokens.ObterAsync(ct)!;
+                transporte.ConfigurarHub(o);
+            })
+            // Servidor manda keep-alive a cada 15 s: 30 s de silêncio = conexão morta (ex.: cabo/rede caiu).
+            .WithServerTimeout(TimeSpan.FromSeconds(30))
+            .WithKeepAliveInterval(TimeSpan.FromSeconds(15))
+            .Build();
+
+        conexao.Closed += erro =>
+        {
+            fechamento?.TrySetResult(erro);
+            return Task.CompletedTask;
+        };
+
+        var falhasSeguidas = 0;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            DateTimeOffset? conectadoEm = null;
+
+            try
+            {
+                Mudar(SituacaoAgente.Conectando);
+                fechamento = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                await conexao.StartAsync(ct);
+
+                conectadoEm = tempo.GetUtcNow();
+                Interlocked.Increment(ref _conexoesEstabelecidas);
+                Mudar(SituacaoAgente.Conectado);
+                logger.LogInformation("Canal WSS conectado ({Servidor}).", servidor.Host);
+
+                await InvocarAsync(conexao, ProtocoloAgente.MetodosHub.AtualizarIdentificacao, sistema.Obter(), ct);
+                var motivo = await LoopConectadoAsync(conexao, fechamento.Task, ct);
+
+                logger.LogWarning("Conexão com o servidor perdida: {Motivo}.", motivo?.Message ?? "encerrada pelo servidor");
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception) when (tokens.Revogado)
+            {
+                await FicarRevogadoAsync(ct);
+                return;
+            }
+            catch (Exception e)
+            {
+                tokens.Invalidar(); // o próximo início pede token novo
+                logger.LogWarning("Falha no canal com o servidor: {Erro}", e.Message);
+            }
+            finally
+            {
+                if (conexao.State != HubConnectionState.Disconnected)
+                {
+                    await conexao.StopAsync(CancellationToken.None);
+                }
+            }
+
+            // Conexão que durou mais de 1 min zera a contagem: uma queda isolada volta a esperar só 1 s.
+            if (conectadoEm is not null && tempo.GetUtcNow() - conectadoEm > TimeSpan.FromMinutes(1))
+            {
+                falhasSeguidas = 0;
+            }
+
+            var atraso = Atraso(falhasSeguidas++);
+            Mudar(SituacaoAgente.AguardandoReconexao);
+            logger.LogInformation("Reconectando em {Segundos:F1} s (tentativa {Tentativa}).", atraso.TotalSeconds, falhasSeguidas);
+            await Task.Delay(atraso, tempo, ct);
+        }
+    }
+
+    /// <summary>Enquanto conectado: heartbeat periódico e envio dos logs pendentes. Devolve o motivo da queda.</summary>
+    private async Task<Exception?> LoopConectadoAsync(HubConnection conexao, Task<Exception?> fechamento, CancellationToken ct)
+    {
+        var intervaloHeartbeat = TimeSpan.FromSeconds(opcoes.IntervaloHeartbeatSegundos);
+        var proximoHeartbeat = tempo.GetUtcNow() + intervaloHeartbeat;
+        using var relogio = new PeriodicTimer(TimeSpan.FromSeconds(2), tempo);
+
+        while (true)
+        {
+            var tique = relogio.WaitForNextTickAsync(ct).AsTask();
+            if (await Task.WhenAny(tique, fechamento) == fechamento)
+            {
+                return await fechamento;
+            }
+
+            await tique; // propaga cancelamento
+
+            if (tempo.GetUtcNow() >= proximoHeartbeat)
+            {
+                await InvocarAsync<DateTimeOffset>(conexao, ProtocoloAgente.MetodosHub.Heartbeat, ct);
+                proximoHeartbeat = tempo.GetUtcNow() + intervaloHeartbeat;
+            }
+
+            await EnviarLogsAsync(conexao, ct);
+        }
+    }
+
+    private async Task EnviarLogsAsync(HubConnection conexao, CancellationToken ct)
+    {
+        if (_lotePendente.Count == 0)
+        {
+            _lotePendente = filaLogs.RetirarLote(ProtocoloAgente.MaximoLogsPorEnvio);
+        }
+
+        if (_lotePendente.Count > 0)
+        {
+            await InvocarAsync(conexao, ProtocoloAgente.MetodosHub.EnviarLogs, _lotePendente, ct);
+            _lotePendente = []; // só descarta depois de o servidor confirmar
+        }
+    }
+
+    private async Task FicarRevogadoAsync(CancellationToken ct)
+    {
+        Mudar(SituacaoAgente.Revogado);
+        logger.LogCritical("Este computador foi revogado no HelpDesk. O agente não fará novas conexões; reinstale com um novo token.");
+
+        // Fica parado (sem sair do serviço, para o Windows não ficar reiniciando-o em loop).
+        await Task.Delay(Timeout.InfiniteTimeSpan, tempo, ct);
+    }
+
+    // ---------- Apoio ----------
+
+    private static async Task InvocarAsync(HubConnection conexao, string metodo, object argumento, CancellationToken ct)
+    {
+        using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limite.CancelAfter(TimeoutChamadaHub);
+        await conexao.InvokeAsync(metodo, argumento, limite.Token);
+    }
+
+    private static async Task<T> InvocarAsync<T>(HubConnection conexao, string metodo, CancellationToken ct)
+    {
+        using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limite.CancelAfter(TimeoutChamadaHub);
+        return await conexao.InvokeAsync<T>(metodo, limite.Token);
+    }
+
+    private TimeSpan Atraso(int tentativa) =>
+        PoliticaReconexao.Atraso(tentativa, opcoes.AtrasoInicialReconexaoSegundos, opcoes.AtrasoMaximoReconexaoSegundos);
+
+    private static bool EhTransitoria(Exception e, CancellationToken ct) =>
+        e is HttpRequestException or FalhaTemporariaException or System.Text.Json.JsonException
+        || (e is TaskCanceledException && !ct.IsCancellationRequested); // timeout do HttpClient
+
+    private void Mudar(SituacaoAgente nova)
+    {
+        if (Situacao == nova)
+        {
+            return;
+        }
+
+        Situacao = nova;
+        SituacaoAlterada?.Invoke(nova);
+    }
+}
+
+/// <summary>
+/// Token de acesso ao hub: reaproveitado enquanto faltar mais de 2 min para expirar, renovado
+/// (desafio-resposta) a cada nova conexão quando necessário.
+/// </summary>
+internal sealed class ProvedorTokenAcesso(ClienteApiAgente api, Guid dispositivoId, Func<IChaveAgente> chave, TimeProvider tempo)
+{
+    private static readonly TimeSpan Margem = TimeSpan.FromMinutes(2);
+
+    private string? _token;
+    private DateTimeOffset _expiraEm;
+
+    public bool Revogado { get; private set; }
+
+    public async Task<string?> ObterAsync(CancellationToken ct)
+    {
+        if (_token is not null && _expiraEm - tempo.GetUtcNow() > Margem)
+        {
+            return _token;
+        }
+
+        try
+        {
+            var resposta = await api.AutenticarAsync(dispositivoId, chave(), ct);
+            (_token, _expiraEm) = (resposta.Token, resposta.ExpiraEm);
+            return _token;
+        }
+        catch (DispositivoRevogadoException)
+        {
+            Revogado = true;
+            throw;
+        }
+    }
+
+    public void Invalidar() => _token = null;
+}
