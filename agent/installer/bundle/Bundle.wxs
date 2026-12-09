@@ -1,0 +1,40 @@
+<!--
+  JP Help Desk Agent — instalador EXE (Burn) que encadeia o MSI.
+
+  Interativo: pede o endereço do HelpDesk e o token de instalação.
+  Silencioso (implantação em massa, Server Core):
+    JpHelpDeskAgentSetup.exe /quiet SERVIDOR_URL=https://helpdesk.empresa.com TOKEN_REGISTRO=jpa_...
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
+
+  <Bundle Name="JP Help Desk Agent"
+          Manufacturer="JP Help Desk"
+          Version="$(Versao)"
+          UpgradeCode="E09244E7-1D3D-4C2A-97B4-BFA2953C5F9D">
+
+    <BootstrapperApplication>
+      <!-- Tema base hyperlinkLicense (Theme="none" omite os dados do WixStdBA no manifesto: o EXE não abre),
+           com o .thm e o .wxl substituídos pelos nossos. -->
+      <!-- LicenseUrl é obrigatório no tema base; nosso tema não exibe o link nem pede aceite. -->
+      <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense"
+                                              LicenseUrl="https://github.com/jooaoantoniio/jp-help-desk"
+                                              ThemeFile="Tema.xml"
+                                              LocalizationFile="Tema.pt-BR.wxl"
+                                              SuppressOptionsUI="yes"
+                                              SuppressRepair="yes" />
+    </BootstrapperApplication>
+
+    <!-- Hidden: o valor não é gravado no log do instalador. -->
+    <Variable Name="SERVIDOR_URL" bal:Overridable="yes" />
+    <Variable Name="TOKEN_REGISTRO" bal:Overridable="yes" Hidden="yes" />
+
+    <Chain>
+      <MsiPackage SourceFile="$(HelpDesk.Agent.Installer.TargetPath)" Vital="yes">
+        <MsiProperty Name="SERVIDOR_URL" Value="[SERVIDOR_URL]" />
+        <MsiProperty Name="TOKEN_REGISTRO" Value="[TOKEN_REGISTRO]" />
+      </MsiPackage>
+    </Chain>
+
+  </Bundle>
+</Wix>

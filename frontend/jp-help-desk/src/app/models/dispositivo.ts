@@ -89,6 +89,14 @@ export const ACAO_AUDITORIA_LABEL: Record<string, string> = {
 };
 
 /** Situação do token para exibição. */
+/**
+ * Linha de comando da instalação silenciosa (agent/installer/bundle/Bundle.wxs).
+ * Token (jpa_ + base64url) e origem (esquema://host[:porta]) não têm espaços nem aspas: dispensam escape.
+ */
+export function comandoInstalacao(servidor: string, token: string): string {
+  return `JpHelpDeskAgentSetup.exe /quiet SERVIDOR_URL=${servidor} TOKEN_REGISTRO=${token}`;
+}
+
 export function situacaoToken(token: TokenRegistro, agora = new Date()): 'valido' | 'revogado' | 'esgotado' | 'expirado' {
   if (token.revogadoEm) {
     return 'revogado';

@@ -55,7 +55,7 @@ jobs:
         run: dotnet test --solution backend/JpHelpDesk.slnx --no-build --configuration Release
 
   agent:
-    name: Windows Agent (build + testes + publish)
+    name: Windows Agent (build + 68 testes + instalador)
     # CNG, registro do Windows e ACLs só existem no Windows. O runner é administrador,
     # então o teste de proteção da pasta de dados também roda aqui.
     runs-on: windows-latest
@@ -73,13 +73,16 @@ jobs:
       - name: Testar
         run: dotnet test --solution agent/HelpDesk.Agent.slnx --no-build --configuration Release
 
-      - name: Publicar self-contained (win-x64)
-        run: dotnet publish agent/src/HelpDesk.Agent.Service --configuration Release --runtime win-x64 --output artefatos/agent-win-x64
+      - name: Gerar instalador (WiX 7 - publica o serviço, MSI e EXE)
+        # O aceite da EULA do WiX 7 (OSMF) está em agent/installer/*/*.wixproj (AcceptEula=wix7, ADR-009).
+        run: dotnet build agent/installer/bundle/HelpDesk.Agent.Bundle.wixproj --configuration Release -warnaserror
 
       - uses: actions/upload-artifact@v7
         with:
-          name: jp-helpdesk-agent-win-x64
-          path: artefatos/agent-win-x64
+          name: jp-helpdesk-agent-instalador
+          path: |
+            agent/installer/bundle/bin/x64/Release/JpHelpDeskAgentSetup.exe
+            agent/installer/msi/bin/x64/Release/JpHelpDeskAgent.msi
           retention-days: 14
 
   frontend:

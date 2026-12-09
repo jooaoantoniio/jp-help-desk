@@ -1,0 +1,163 @@
+<!--
+  JP Help Desk Agent — MSI (por máquina, x64).
+
+  Propriedades públicas (linha de comando ou bundle):
+    SERVIDOR_URL    endereço do HelpDesk (https://...)
+    TOKEN_REGISTRO  token de instalação gerado na tela "Dispositivos" (oculto no log)
+
+  Ex.: msiexec /i JpHelpDeskAgent.msi SERVIDOR_URL=https://helpdesk.empresa.com TOKEN_REGISTRO=jpa_... /qn
+
+  Decisões (docs/remote-management/decisoes.md, ADR-012):
+    - "JpHelpDesk.Agent.exe configurar" (custom action silenciosa, como SYSTEM) grava o agent.json na pasta
+      protegida antes de o serviço iniciar; o token não aparece em nenhum log.
+    - Serviço como LocalSystem, início automático, reinício automático em falha.
+    - Desinstalação (não atualização) apaga a chave privada do CNG e a pasta de dados.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <Package Name="JP Help Desk Agent"
+           Manufacturer="JP Help Desk"
+           Version="$(Versao)"
+           UpgradeCode="EF554092-D569-4BFD-82C4-48C44619D671"
+           Scope="perMachine"
+           Language="1046"
+           InstallerVersion="500">
+
+    <MajorUpgrade DowngradeErrorMessage="Uma versão mais nova do JP Help Desk Agent já está instalada." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- .NET 10 exige Windows 10 / Server 2016 ou mais novo, 64 bits (o executável confere a versão exata). -->
+    <Launch Condition="Installed OR VersionNT64 &gt;= 603"
+            Message="O JP Help Desk Agent requer Windows 10, Windows Server 2016 ou mais novo, de 64 bits." />
+
+    <Property Id="SERVIDOR_URL" Secure="yes" />
+    <Property Id="TOKEN_REGISTRO" Secure="yes" Hidden="yes" />
+
+    <!-- Primeira instalação precisa dos dois; atualização e reparo mantêm o agent.json atual.
+         (FindRelatedProducts roda antes das LaunchConditions: WIX_UPGRADE_DETECTED já está definido.) -->
+    <Launch Condition="Installed OR WIX_UPGRADE_DETECTED OR (SERVIDOR_URL AND TOKEN_REGISTRO)"
+            Message="Informe o endereço do HelpDesk (SERVIDOR_URL) e o token de instalação (TOKEN_REGISTRO), gerados na tela Dispositivos." />
+
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPCOMMENTS" Value="Agente de gerenciamento remoto do JP Help Desk." />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="JP Help Desk Agent" />
+    </StandardDirectory>
+
+    <Feature Id="Agente" Title="JP Help Desk Agent">
+      <ComponentGroupRef Id="Servico" />
+    </Feature>
+
+    <ComponentGroup Id="Servico" Directory="INSTALLFOLDER">
+      <Component Id="Executavel">
+        <File Id="AgenteExe" Source="$(PastaPublicacao)JpHelpDesk.Agent.exe" KeyPath="yes" />
+
+        <ServiceInstall Name="JpHelpDeskAgent"
+                        DisplayName="JP Help Desk Agent"
+                        Description="Mantém este computador conectado ao JP Help Desk (registro, status e logs)."
+                        Type="ownProcess"
+                        Start="auto"
+                        ErrorControl="normal"
+                        Account="LocalSystem"
+                        Vital="yes">
+          <!-- Recuperação: reinicia após 1 min em qualquer falha; o contador zera após 1 dia. -->
+          <util:ServiceConfig FirstFailureActionType="restart"
+                              SecondFailureActionType="restart"
+                              ThirdFailureActionType="restart"
+                              RestartServiceDelayInSeconds="60"
+                              ResetPeriodInDays="1" />
+        </ServiceInstall>
+        <ServiceControl Id="ControleServico" Name="JpHelpDeskAgent" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+
+        <!-- Visualizador de Eventos > Aplicativo > "JP Help Desk Agent" (avisos e erros do serviço). -->
+        <util:EventSource Log="Application"
+                          Name="JP Help Desk Agent"
+                          EventMessageFile="[WindowsFolder]Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll" />
+      </Component>
+
+      <Component Id="Configuracao">
+        <File Id="AppSettings" Source="$(PastaPublicacao)appsettings.json" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!--
+      Configuração: depois de copiar os arquivos e antes de iniciar o serviço, o próprio agente (como SYSTEM)
+      valida o endereço e grava o agent.json na pasta protegida. Sem o token em nenhum log:
+        - WixSilentExec não registra a linha de comando nem a saída;
+        - HideTarget esconde o CustomActionData; a propriedade é oculta (MsiHiddenProperties).
+      (Tabela Registry/IniFile foi descartada: o MSI grava o valor em texto puro no log — ADR-012.)
+      Return="check": falha ao gravar desfaz a instalação (o endereço já foi conferido pelo ValidarServidor).
+    -->
+    <Property Id="ConfigurarAgente" Hidden="yes" />
+    <SetProperty Id="ConfigurarAgente"
+                 Value="&quot;[INSTALLFOLDER]JpHelpDesk.Agent.exe&quot; configurar --servidor &quot;[SERVIDOR_URL]&quot; --token &quot;[TOKEN_REGISTRO]&quot;"
+                 Before="ConfigurarAgente"
+                 Sequence="execute" />
+    <CustomAction Id="ConfigurarAgente"
+                  BinaryRef="Wix4UtilCA_X64"
+                  DllEntry="WixSilentExec"
+                  Execute="deferred"
+                  Impersonate="no"
+                  HideTarget="yes"
+                  Return="check" />
+
+    <!--
+      Desinstalação: com o serviço parado e antes de apagar os arquivos, o próprio agente remove a chave
+      do CNG e a pasta de dados. Não roda em atualização (a identidade do computador continua).
+      Return="ignore": uma falha na limpeza não impede a desinstalação.
+    -->
+    <SetProperty Id="RemoverDadosAgente"
+                 Value="&quot;[INSTALLFOLDER]JpHelpDesk.Agent.exe&quot; remover-dados"
+                 Before="RemoverDadosAgente"
+                 Sequence="execute" />
+    <CustomAction Id="RemoverDadosAgente"
+                  BinaryRef="Wix4UtilCA_X64"
+                  DllEntry="WixQuietExec"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+    <!--
+      Antes do "configurar": valida o endereço com WixQuietExec, que registra a saída no log do MSI
+      (o endereço não é segredo). Endereço inseguro/inválido desfaz a instalação com o motivo no log.
+    -->
+    <SetProperty Id="ValidarServidor"
+                 Value="&quot;[INSTALLFOLDER]JpHelpDesk.Agent.exe&quot; validar --servidor &quot;[SERVIDOR_URL]&quot;"
+                 Before="ValidarServidor"
+                 Sequence="execute" />
+    <CustomAction Id="ValidarServidor"
+                  BinaryRef="Wix4UtilCA_X64"
+                  DllEntry="WixQuietExec"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="check" />
+
+    <!--
+      Rollback do "configurar" numa instalação nova que falhou: apaga a pasta de dados criada por ele
+      (e a chave, se o serviço chegou a criá-la). Nunca em atualização/reparo: a identidade seria perdida.
+    -->
+    <SetProperty Id="DesfazerConfiguracao"
+                 Value="&quot;[INSTALLFOLDER]JpHelpDesk.Agent.exe&quot; remover-dados"
+                 Before="DesfazerConfiguracao"
+                 Sequence="execute" />
+    <CustomAction Id="DesfazerConfiguracao"
+                  BinaryRef="Wix4UtilCA_X64"
+                  DllEntry="WixQuietExec"
+                  Execute="rollback"
+                  Impersonate="no"
+                  Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="ValidarServidor" Before="DesfazerConfiguracao"
+              Condition="SERVIDOR_URL AND NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="DesfazerConfiguracao" Before="ConfigurarAgente"
+              Condition="(SERVIDOR_URL OR TOKEN_REGISTRO) AND NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="ConfigurarAgente" Before="StartServices"
+              Condition="(SERVIDOR_URL OR TOKEN_REGISTRO) AND NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="RemoverDadosAgente" After="StopServices"
+              Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+  </Package>
+</Wix>

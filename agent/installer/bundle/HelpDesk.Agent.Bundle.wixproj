@@ -1,0 +1,23 @@
+<Project Sdk="WixToolset.Sdk/7.0.1">
+
+  <!--
+    Instalador EXE (Burn) do JP Help Desk Agent. Compila o MSI (que publica o serviço) e o encadeia.
+      dotnet build agent/installer/bundle -c Release
+    Saída: bin/x64/Release/JpHelpDeskAgentSetup.exe
+  -->
+  <PropertyGroup>
+    <OutputType>Bundle</OutputType>
+    <OutputName>JpHelpDeskAgentSetup</OutputName>
+    <Platform>x64</Platform>
+    <AcceptEula>wix7</AcceptEula>
+    <DefineConstants>Versao=$(Version)</DefineConstants>
+    <!-- O .wxl é o arquivo de idioma do tema (lido pelo WixStdBA em tempo de execução), não da compilação. -->
+    <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Bal.wixext" Version="7.0.1" />
+    <ProjectReference Include="..\msi\HelpDesk.Agent.Installer.wixproj" />
+  </ItemGroup>
+
+</Project>

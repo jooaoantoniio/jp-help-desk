@@ -78,8 +78,8 @@ A auditoria não tem FK para `Dispositivos` para sobreviver a qualquer limpeza f
 
 **Decisão:** WiX **7.0.1** via MSBuild SDK (`WixToolset.Sdk`): sem instalar nada no Windows, build reproduzível no CI.
 Pacote: **MSI** (serviço, ACLs, política de recuperação, desinstalação limpa) dentro de um **bundle EXE** (Burn),
-que é o formato pedido. **Pendente:** o aceite da EULA OSMF é um ato do responsável pelo projeto — não feito
-automaticamente. Se o projeto passar a gerar receita acima do limite, a taxa se aplica.
+que é o formato pedido. **Aceite:** a EULA OSMF foi aceita pelo responsável do projeto em 2026-12-09 (uso de
+portfólio, sem receita); `AcceptEula=wix7` nos dois `.wixproj`. Se o projeto passar a gerar receita acima do limite, a taxa se aplica.
 
 ## ADR-010 — Ciclo de vida do agente (2026-12-09)
 
@@ -112,3 +112,35 @@ Uma revogação nesse intervalo não encontrava a conexão para derrubar (ela s�
 **Decisão:** todos os pacotes Microsoft do backend atualizados para 10.0.16 (patch); `dotnet list package --vulnerable`
 sem achados. O **runtime** ASP.NET Core instalado na máquina de desenvolvimento continua 10.0.12 e deve ser atualizado;
 a imagem Docker `aspnet:10.0` já pega o patch mais recente a cada build.
+
+## ADR-012 — Instalador: entrega do token e ciclo de instalação (2026-12-09)
+
+**Contexto:** o instalador precisa levar o endereço do servidor e o token de instalação até o `agent.json` da pasta
+protegida, sem deixar o token em log, registro ou disco fora dela.
+**Descartado:**
+- *Tabela Registry do MSI (chave com ACL) + serviço movendo para o `agent.json`*: implementado e reprovado no teste de aceite —
+  o Windows Installer grava o valor em texto puro no log (`RegAddValue`), mesmo com `MsiHiddenProperties`, e o Burn
+  sempre gera esse log em `%TEMP%`. Um token de vários usos ficaria legível ali até expirar. `IniFile`/`XmlFile` têm o mesmo problema.
+- *Custom action DLL própria*: mais código nativo/gerenciado para manter, sem ganho sobre a opção escolhida.
+
+**Decisão:**
+- `JpHelpDesk.Agent.exe validar --servidor <url>` — *custom action* deferida (`WixQuietExec`, saída registrada no log do MSI):
+  confere o endereço (https obrigatório). Endereço inválido **desfaz a instalação** com o motivo no log.
+- `JpHelpDesk.Agent.exe configurar --servidor <url> --token <token>` — deferida, como SYSTEM, antes de `StartServices`,
+  com `WixSilentExec` (não registra linha de comando nem saída), `HideTarget` e propriedade oculta. Aplica a ACL da
+  pasta e grava o `agent.json`. O token só aparece na linha de comando desse processo de SYSTEM por milissegundos —
+  ler a linha de comando de um processo de SYSTEM exige ser administrador, que já pode ler o `agent.json`.
+- Primeira instalação sem `SERVIDOR_URL` e `TOKEN_REGISTRO` é recusada (condição de lançamento). Atualização e reparo
+  não precisam deles e mantêm o `agent.json`.
+- Rollback de instalação nova apaga a pasta de dados criada; em atualização nunca (a identidade seria perdida).
+- Desinstalação (não atualização) executa `remover-dados`: apaga a chave CNG e a pasta de dados. O dispositivo segue
+  cadastrado no servidor até ser revogado — sem a chave, não autentica.
+- Serviço `JpHelpDeskAgent`: LocalSystem, início automático, reinício após 60 s nas 3 falhas (zera em 1 dia).
+  Fonte do Event Log registrada/removida pelo MSI.
+- Bundle EXE (Burn, WixStdBA): tema próprio em pt-BR com os campos "Endereço do HelpDesk" e "Token de instalação";
+  variável `TOKEN_REGISTRO` oculta (mascarada no log do Burn). Modo silencioso para implantação em massa e Server Core.
+
+**Validação (teste de aceite nesta máquina, instalado como serviço, HTTPS real):** 0 falhas — recusa de `http://`
+remoto sem sobras; recusa de primeira instalação sem token; serviço automático como LocalSystem; recuperação (processo
+morto, Windows reiniciou em ~61 s); chave de máquina não exportável; pasta só SYSTEM/Administradores; token ausente de
+16 logs e do Visualizador de Eventos; reconexão após queda da API; revogação; desinstalação sem sobras.

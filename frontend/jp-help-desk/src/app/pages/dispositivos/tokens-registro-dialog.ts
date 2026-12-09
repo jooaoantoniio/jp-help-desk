@@ -13,7 +13,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { filter, finalize, switchMap } from 'rxjs';
 import { ConfirmacaoDialog, ConfirmacaoDialogDados } from '../../components/dialogs/confirmacao-dialog';
-import { situacaoToken, TokenRegistro, TokenRegistroCriado } from '../../models/dispositivo';
+import { comandoInstalacao, situacaoToken, TokenRegistro, TokenRegistroCriado } from '../../models/dispositivo';
 import { DispositivoService } from '../../services/dispositivo.service';
 import { aplicarErrosDaApi, mensagemErro } from '../../services/erro-api';
 
@@ -48,15 +48,23 @@ const ROTULO_SITUACAO: Record<ReturnType<typeof situacaoToken>, { texto: string;
           </div>
           <div class="novo__linha">
             <code class="novo__token" data-testid="token-criado">{{ novo.token }}</code>
-            <button mat-stroked-button type="button" (click)="copiar(novo.token)">
+            <button mat-stroked-button type="button" (click)="copiar(novo.token, 'Token copiado.')">
               <mat-icon>content_copy</mat-icon> Copiar
             </button>
           </div>
           <p class="dica">
-            Informe ao instalador o endereço do servidor <code>{{ servidor }}</code> e este token.
+            No instalador <code>JpHelpDeskAgentSetup.exe</code>, informe o endereço <code>{{ servidor }}</code> e este token.
             Ele vale até {{ novo.dados.expiraEm | date: 'dd/MM/yyyy HH:mm' }} para
             {{ novo.dados.usosMaximos }} {{ novo.dados.usosMaximos === 1 ? 'computador' : 'computadores' }}.
           </p>
+          @let comando = comandoInstalacao(servidor, novo.token);
+          <span class="dica">Instalação silenciosa (prompt como administrador; implantação em massa, Server Core):</span>
+          <div class="novo__linha">
+            <code class="novo__token" data-testid="comando-instalacao">{{ comando }}</code>
+            <button mat-stroked-button type="button" (click)="copiar(comando, 'Comando copiado.')">
+              <mat-icon>content_copy</mat-icon> Copiar
+            </button>
+          </div>
           <button mat-button type="button" (click)="criado.set(null)">Criar outro token</button>
         </section>
       } @else {
@@ -213,9 +221,11 @@ export class TokensRegistroDialog {
       });
   }
 
-  protected copiar(token: string): void {
-    const ok = this.clipboard.copy(token);
-    this.snackBar.open(ok ? 'Token copiado.' : 'Não foi possível copiar. Selecione o texto e copie manualmente.', 'OK', {
+  protected readonly comandoInstalacao = comandoInstalacao;
+
+  protected copiar(texto: string, sucesso: string): void {
+    const ok = this.clipboard.copy(texto);
+    this.snackBar.open(ok ? sucesso : 'Não foi possível copiar. Selecione o texto e copie manualmente.', 'OK', {
       duration: 3000,
     });
   }

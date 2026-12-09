@@ -67,6 +67,9 @@ describe('TokensRegistroDialog', () => {
 
     expect(html.querySelector('[data-testid=token-criado]')?.textContent).toBe('jpa_AbCdEf-valor-completo-secreto');
     expect(html.textContent).toContain('não será exibido novamente');
+    expect(html.querySelector('[data-testid=comando-instalacao]')?.textContent).toBe(
+      `JpHelpDeskAgentSetup.exe /quiet SERVIDOR_URL=${window.location.origin} TOKEN_REGISTRO=jpa_AbCdEf-valor-completo-secreto`,
+    );
     // Na lista aparece só o prefixo.
     expect(html.querySelector('.lista')?.textContent).toContain('jpa_AbCdEf…');
     expect(html.querySelector('.lista')?.textContent).not.toContain('valor-completo-secreto');
@@ -76,6 +79,7 @@ describe('TokensRegistroDialog', () => {
     outro.click();
     fixture.detectChanges();
     expect(html.querySelector('[data-testid=token-criado]')).toBeNull();
+    expect(html.querySelector('[data-testid=comando-instalacao]')).toBeNull();
     expect(html.textContent).not.toContain('valor-completo-secreto');
   });
 

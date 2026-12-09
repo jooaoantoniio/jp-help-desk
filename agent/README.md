@@ -10,7 +10,8 @@ Arquitetura e decisões: [docs/remote-management](../docs/remote-management/).
 |---|---|
 | `src/HelpDesk.Agent.Core` | Configuração e validação do servidor, chave CNG não exportável, estado, ACL da pasta de dados, dados do Windows, contratos |
 | `src/HelpDesk.Agent.Communication` | Cliente HTTPS (registro, desafio-resposta), `AgenteRuntime` (WSS/SignalR, heartbeat, reconexão, revogação), logs remotos |
-| `src/HelpDesk.Agent.Service` | Windows Service (`JpHelpDeskAgent`), log em arquivo e Event Log |
+| `src/HelpDesk.Agent.Service` | Windows Service (`JpHelpDeskAgent`), log em arquivo e Event Log; comandos do instalador (`validar`, `configurar`, `remover-dados`) |
+| `installer/msi`, `installer/bundle` | Instalador WiX 7: MSI (serviço, recuperação, Event Log) e EXE (Burn) com tela em pt-BR |
 | `tests/HelpDesk.Agent.Tests` | Testes no Windows (CNG, registro, ACL, decisões do runtime, logs) |
 
 O teste de contrato com a API real está no backend: `backend/JpHelpDesk.Api.Tests/Integracao/AgenteRealTests.cs`.
@@ -49,3 +50,24 @@ Fora disso, o agente exige `https://` e precisa rodar como serviço (SYSTEM) ou 
 dotnet test --solution agent/HelpDesk.Agent.slnx
 dotnet publish agent/src/HelpDesk.Agent.Service -c Release -r win-x64   # executável único, self-contained
 ```
+
+## Instalador (WiX 7)
+
+```powershell
+dotnet build agent/installer/bundle -c Release
+# agent/installer/bundle/bin/x64/Release/JpHelpDeskAgentSetup.exe  (EXE, pede endereço e token)
+# agent/installer/msi/bin/x64/Release/JpHelpDeskAgent.msi          (MSI, para GPO/Intune)
+```
+
+O build publica o serviço (self-contained) e gera o MSI e o EXE — não é preciso instalar o WiX na máquina.
+O uso do WiX 7 exige a EULA OSMF, aceita no projeto (`AcceptEula=wix7`, ADR-009).
+
+| Uso | Comando (prompt como administrador) |
+|---|---|
+| Interativo | `JpHelpDeskAgentSetup.exe` |
+| Silencioso (massa, Server Core) | `JpHelpDeskAgentSetup.exe /quiet SERVIDOR_URL=https://helpdesk.empresa.com TOKEN_REGISTRO=jpa_...` |
+| MSI direto | `msiexec /i JpHelpDeskAgent.msi SERVIDOR_URL=... TOKEN_REGISTRO=... /qn` |
+| Desinstalar | `JpHelpDeskAgentSetup.exe /uninstall /quiet` (remove serviço, chave da identidade e dados locais) |
+
+A tela **Dispositivos > Tokens de instalação** mostra o comando silencioso pronto para copiar.
+Como o token chega ao agente sem passar por logs: [ADR-012](../docs/remote-management/decisoes.md).

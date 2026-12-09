@@ -1,0 +1,30 @@
+<Project Sdk="WixToolset.Sdk/7.0.1">
+
+  <!--
+    MSI do JP Help Desk Agent (x64). Publica o serviço (self-contained, arquivo único) e empacota.
+      dotnet build agent/installer/msi -c Release
+    WiX 7: o uso exige aceitar a EULA da Open Source Maintenance Fee (ADR-009). Aceite registrado em 2026-12-09.
+  -->
+  <PropertyGroup>
+    <OutputName>JpHelpDeskAgent</OutputName>
+    <Platform>x64</Platform>
+    <AcceptEula>wix7</AcceptEula>
+    <PastaPublicacao>$(MSBuildProjectDirectory)\obj\publicacao\</PastaPublicacao>
+    <DefineConstants>Versao=$(Version);PastaPublicacao=$(PastaPublicacao)</DefineConstants>
+    <!-- Português (Brasil) nas mensagens do Windows Installer. -->
+    <Cultures>pt-BR</Cultures>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Util.wixext" Version="7.0.1" />
+  </ItemGroup>
+
+  <!-- O MSI sempre empacota uma publicação nova (Release, win-x64) do serviço. -->
+  <Target Name="PublicarAgente" BeforeTargets="BeforeBuild">
+    <RemoveDir Directories="$(PastaPublicacao)" />
+    <MSBuild Projects="..\..\src\HelpDesk.Agent.Service\HelpDesk.Agent.Service.csproj"
+             Targets="Restore;Publish"
+             Properties="Configuration=Release;RuntimeIdentifier=win-x64;PublishDir=$(PastaPublicacao);MSBuildRestoreSessionId=$([System.Guid]::NewGuid())" />
+  </Target>
+
+</Project>

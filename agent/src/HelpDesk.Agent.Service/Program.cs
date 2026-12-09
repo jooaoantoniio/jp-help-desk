@@ -5,6 +5,7 @@ using HelpDesk.Agent.Core.Configuracao;
 using HelpDesk.Agent.Core.Identidade;
 using HelpDesk.Agent.Core.Sistema;
 using HelpDesk.Agent.Service;
+using HelpDesk.Agent.Service.Instalacao;
 using HelpDesk.Agent.Service.Logging;
 using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Logging.EventLog;
@@ -23,6 +24,57 @@ builder.Services.AddWindowsService(o => o.ServiceName = NomeServico);
 
 var opcoes = builder.Configuration.GetSection(OpcoesAgente.Secao).Get<OpcoesAgente>() ?? new OpcoesAgente();
 opcoes.DiretorioDados = Environment.ExpandEnvironmentVariables(opcoes.DiretorioDados);
+var provedorChave = new ProvedorChaveCng(opcoes.NomeChave, opcoes.ChaveDeMaquina);
+
+// ---------- Desinstalação: "JpHelpDesk.Agent.exe remover-dados" (chamado pelo MSI) ----------
+
+if (args.Length > 0 && args[0] == RemocaoAgente.Comando)
+{
+    if (opcoes.ChaveDeMaquina && !EhSistemaOuAdministrador())
+    {
+        Console.Error.WriteLine("remover-dados exige administrador.");
+        return 1;
+    }
+
+    return RemocaoAgente.Executar(provedorChave, opcoes.DiretorioDados, Console.Out);
+}
+
+// ---------- Instalação: "JpHelpDesk.Agent.exe configurar --servidor <url> --token <token>" (chamado pelo MSI) ----------
+
+if (args.Length > 0 && args[0] == ComandoConfigurar.Comando)
+{
+    if (opcoes.ProtegerDiretorioDados && !EhSistemaOuAdministrador())
+    {
+        Console.Error.WriteLine("configurar exige administrador.");
+        return 1;
+    }
+
+    try
+    {
+        if (opcoes.ProtegerDiretorioDados)
+        {
+            ProtecaoDiretorio.Aplicar(opcoes.DiretorioDados);
+        }
+
+        ConfiguracaoInstalador.Aplicar(
+            ComandoConfigurar.Interpretar(args),
+            Path.Combine(opcoes.DiretorioDados, ArquivoConfiguracao.NomeArquivo),
+            opcoes.PermitirHttpLocal);
+        return 0;
+    }
+    catch (Exception e) when (e is ConfiguracaoInvalidaException or IOException or UnauthorizedAccessException)
+    {
+        // O MSI não registra a saída deste comando (o token passa por ele). O endereço já foi conferido
+        // pelo "validar", que é registrado; aqui sobram falhas de disco/permissão. A instalação é desfeita.
+        Console.Error.WriteLine("Instalação recusada: " + e.Message);
+        return 1;
+    }
+}
+
+if (args.Length > 0 && args[0] == ComandoConfigurar.ComandoValidar)
+{
+    return ComandoConfigurar.Validar(args, opcoes.PermitirHttpLocal, Console.Out);
+}
 
 // ---------- Pasta de dados protegida (antes de qualquer log em arquivo) ----------
 
@@ -66,15 +118,18 @@ else
 builder.Services.AddSingleton(opcoes);
 builder.Services.AddSingleton(filaLogs);
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<IFonteConfiguracao>(new ArquivoConfiguracao(Path.Combine(opcoes.DiretorioDados, ArquivoConfiguracao.NomeArquivo)));
+var caminhoConfiguracao = Path.Combine(opcoes.DiretorioDados, ArquivoConfiguracao.NomeArquivo);
+builder.Services.AddSingleton<IFonteConfiguracao>(new ArquivoConfiguracao(caminhoConfiguracao));
 builder.Services.AddSingleton<IRepositorioEstado>(new ArquivoEstado(Path.Combine(opcoes.DiretorioDados, ArquivoEstado.NomeArquivo)));
-builder.Services.AddSingleton<IProvedorChave>(new ProvedorChaveCng(opcoes.NomeChave, opcoes.ChaveDeMaquina));
+builder.Services.AddSingleton<IProvedorChave>(provedorChave);
 builder.Services.AddSingleton<IInformacoesSistema>(new InformacoesWindows(Versao.Atual));
 builder.Services.AddSingleton<ITransporteAgente, TransportePadrao>();
 builder.Services.AddSingleton<AgenteRuntime>();
 builder.Services.AddHostedService<AgenteWorker>();
 
-await builder.Build().RunAsync();
+var host = builder.Build();
+
+await host.RunAsync();
 return 0;
 
 static bool EhSistemaOuAdministrador()

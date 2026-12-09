@@ -7,7 +7,7 @@ perfis de acesso, histórico completo de cada chamado e um dashboard com os indi
 
 **Backend:** C# · .NET 10 · ASP.NET Core Web API · EF Core · SQL Server · JWT  
 **Frontend:** Angular 22 · TypeScript · Angular Material · RxJS  
-**Qualidade:** 103 testes no backend (xUnit) · 50 no agente Windows · 79 no frontend (Vitest) · Docker
+**Qualidade:** 103 testes no backend (xUnit) · 68 no agente Windows · 79 no frontend (Vitest) · Docker
 
 ![Dashboard do JP Help Desk](docs/screenshots/02-dashboard.png)
 
