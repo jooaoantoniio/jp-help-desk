@@ -266,3 +266,72 @@ cancelamento. A regra do módulo proíbe execução irrestrita e mecanismos ocul
 - **Instalação padrão:** sem a opção, a instalação deixa a trava desligada.
 - **Testes de mutação:** desligar a checagem da permissão, a trava no servidor ou a trava no agente faz os testes
   automatizados falharem.
+
+## ADR-015 — Acesso remoto (Fase 4): bibliotecas, modelo de acesso e SessionHelper (2026-12-10)
+
+**Contexto:** a Fase 4 pede acesso remoto por WebRTC (STUN/TURN, sinalização, captura, vídeo, mouse e teclado),
+assistido e não assistido, com várias sessões de usuário e Windows Server. O serviço roda na sessão 0, que não tem
+tela, então a captura e a entrada precisam de um processo dentro da sessão do usuário.
+
+**Decisões (aprovadas pelo responsável do projeto):**
+- **WebRTC no agente: SIPSorcery 10.0.21.** As versões 10.0.2 a 10.0.13 têm vulnerabilidades de severidade alta, por
+  isso o mínimo aceito é a 10.0.14.
+  - **Licença:** BSD-3 com uma "Additional Use Restriction" (cláusula sobre Israel/BDS). Ela foi lida e aceita
+    conscientemente pelo responsável do projeto; registrar aqui é obrigatório para quem redistribuir o agente.
+  - O pacote `SIPSorceryMedia.Encoders` está descontinuado. O vídeo usa o codificador **H.264 do próprio Windows**
+    (Media Foundation), e o VP8 em resolução reduzida fica como alternativa quando o Media Foundation não existir
+    (Windows Server sem "Desktop Experience"/Media Foundation).
+  - O SIPSorcery aceita **qualquer certificado** em `turns:` (TURN sobre TLS). Por isso só usamos `turn:` (UDP/TCP).
+    A mídia já é cifrada de ponta a ponta por DTLS-SRTP; o TURN só retransmite pacotes cifrados.
+- **Modelo de acesso: "aceite + barra sempre".**
+  - Assistido: o usuário da máquina vê "Permitir/Negar" e o pedido é negado sozinho após 60 s. Qualquer técnico pode
+    pedir.
+  - Não assistido: exige a trava local `ACESSO_NAO_ASSISTIDO=1` (definida na instalação, o servidor não liga) **e**
+    a permissão por pessoa concedida por ADMIN (mesmo padrão das duas chaves do terminal, ADR-014).
+  - Nos dois modos há uma barra visível com o nome do técnico e o botão "Encerrar". Não existe modo oculto.
+- **TURN:** coturn no `docker-compose.yml`, com credenciais temporárias HMAC (10 min) emitidas pela API. Localmente
+  os testes usam conexão direta (Docker não está instalado nesta máquina). O relay é testado no GitHub Actions,
+  forçando `iceTransportPolicy: relay`.
+- **Área de trabalho segura incluída:** tela de login, UAC e Ctrl+Alt+Del. Para isso o serviço inicia o helper como
+  SYSTEM na sessão do usuário, e o helper troca para a área de trabalho Winlogon quando ela estiver ativa.
+
+**SessionHelper (parte 1):**
+- **Não é um segundo executável.** O serviço relança o próprio binário com `JpHelpDesk.Agent.exe sessao-helper
+  <pipe>` na sessão alvo. Isso evita um segundo runtime self-contained (~70 MB) e mantém uma única assinatura.
+  O subcomando é tratado antes de montar o host do serviço.
+- **O helper nunca acessa a rede.** Ele só captura, codifica e conversa com o serviço por Named Pipe; o WebRTC
+  fica no serviço.
+- **Named Pipe protegido:**
+  - nome aleatório `JpHelpDesk.Helper.<32 hex>`;
+  - `CurrentUserOnly`, que restringe a ACL ao mesmo usuário (SYSTEM) e confere o dono do lado do cliente;
+  - `FirstPipeInstance` e no máximo 1 instância, para que ninguém crie o pipe antes;
+  - o serviço confere o **PID do cliente** (`GetNamedPipeClientProcessId`) contra o processo que ele mesmo criou e
+    desconecta qualquer outro;
+  - mensagens `[tipo 1 byte][tamanho 4 bytes LE][conteúdo]`, com no máximo 8 MiB e tipos conhecidos; qualquer
+    outra coisa encerra o canal.
+- **Captura: DXGI Desktop Duplication** (Vortice.Direct3D11/DXGI 3.8.3, MIT, que depende do SharpGen.Runtime
+  2.4.2-beta, MIT). Detalhes que custaram testes:
+  - o primeiro quadro vem com `LastPresentTime = 0` e imagem vazia, e é descartado;
+  - sem *DPI awareness*, o tamanho vem em pixels lógicos (1280×720 numa tela 1920×1080). O helper chama
+    `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` e usa o tamanho de `ModeDescription`;
+  - `DXGI_ERROR_ACCESS_LOST` (troca de resolução, área de trabalho segura) recria a duplicação.
+- **Codificação: H.264 do Media Foundation** (MFT síncrono, Vortice.MediaFoundation 3.8.3):
+  - perfil Baseline, sem quadros B, baixa latência, CBR, GOP = 10 s, quadro-chave sob demanda;
+  - **as propriedades do `ICodecAPI` precisam ser definidas antes dos tipos de mídia.** Na ordem inversa o
+    codificador segura ~8 quadros (meio segundo a 15 fps);
+  - saída Annex B; SPS/PPS são acrescentados a todo quadro-chave que não os traga, para o navegador poder entrar
+    no meio da transmissão;
+  - BGRA→NV12 em BT.601 (faixa limitada), com redução por fator inteiro e tamanho par.
+- **Ritmo:** o helper só codifica quando a tela mudou ou quando um quadro-chave foi pedido. Parâmetros limitados:
+  largura 320–3840, 1–30 fps, 100–20.000 kbps.
+
+**Limitações conhecidas (parte 1):**
+- O ponteiro do mouse não aparece na imagem (fica para a parte 3, com o controle).
+- Um monitor por vez; rotação de tela ainda não tratada.
+- Sem codificador por hardware (usa o MFT de software que acompanha o Windows).
+
+**Validação (parte 1):**
+- Testes automatizados com captura real da tela, codificação H.264 real (decodificada de volta e conferida pelo
+  brilho médio), pipe real e PID errado recusado.
+- Testes de mutação: deixar de conferir o PID do cliente, aceitar o quadro vazio, ignorar o pedido de quadro-chave
+  ou desligar a baixa latência fazem testes falharem.

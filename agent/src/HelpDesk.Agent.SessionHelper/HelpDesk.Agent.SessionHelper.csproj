@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Acesso remoto (Fase 4): o que roda DENTRO da sessão do usuário — captura da tela (DXGI Desktop Duplication),
+    codificação H.264 (Media Foundation) e o canal com o serviço (Named Pipe restrito a SYSTEM).
+    Não é um executável à parte: o serviço se abre de novo com "sessao-helper" na sessão escolhida (mesmo binário,
+    mesma assinatura, sem um segundo runtime self-contained). Este processo nunca acessa a rede.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
+    <PackageReference Include="Vortice.MediaFoundation" Version="3.8.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HelpDesk.Agent.Core\HelpDesk.Agent.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HelpDesk.Agent.Tests" />
+  </ItemGroup>
+
+</Project>

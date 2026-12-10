@@ -55,7 +55,7 @@ jobs:
         run: dotnet test --solution backend/JpHelpDesk.slnx --no-build --configuration Release
 
   agent:
-    name: Windows Agent (build + 68 testes + instalador)
+    name: Windows Agent (build + testes + instalador)
     # CNG, registro do Windows e ACLs só existem no Windows. O runner é administrador,
     # então o teste de proteção da pasta de dados também roda aqui.
     runs-on: windows-latest

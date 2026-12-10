@@ -310,7 +310,7 @@ seguinte responde 403. Tudo vai para a auditoria.
 | `HelpDesk.Agent.Installer` | Instalador EXE: copia arquivos, grava configuração, registra o serviço automático | 1 |
 | `HelpDesk.Agent.Inventory` | Coleta de inventário: WMI (`System.Management`), sessões WTS, programas pelo registro, rede, volumes | 2 |
 | `HelpDesk.Agent.Diagnostics` | Execução do terminal remoto: processo PowerShell/CMD num Job Object (`KILL_ON_JOB_CLOSE`), saída decodificada pela code page OEM. A orquestração (trava local, limites, lotes) fica em `TerminalRemoto`, no Communication | 3 |
-| `HelpDesk.Agent.SessionHelper` | Processo na sessão interativa (captura de tela, entrada); IPC por Named Pipe com ACL | 4 |
+| `HelpDesk.Agent.SessionHelper` | Processo na sessão do usuário, iniciado como `JpHelpDesk.Agent.exe sessao-helper <pipe>` (mesmo binário): captura DXGI, H.264 pelo Media Foundation e Named Pipe protegido (ACL do usuário, instância única, PID conferido). Não acessa a rede (ADR-015) | 4 |
 
 Os projetos das fases futuras só serão criados quando houver funcionalidade real para eles
 (regra "não criar funcionalidades simuladas").

@@ -5,6 +5,7 @@
     <Project Path="src/HelpDesk.Agent.Diagnostics/HelpDesk.Agent.Diagnostics.csproj" />
     <Project Path="src/HelpDesk.Agent.Inventory/HelpDesk.Agent.Inventory.csproj" />
     <Project Path="src/HelpDesk.Agent.Service/HelpDesk.Agent.Service.csproj" />
+    <Project Path="src/HelpDesk.Agent.SessionHelper/HelpDesk.Agent.SessionHelper.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/HelpDesk.Agent.Tests/HelpDesk.Agent.Tests.csproj" />

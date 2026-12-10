@@ -15,6 +15,14 @@ using Microsoft.Extensions.Logging.EventLog;
 const string NomeServico = "JpHelpDeskAgent";
 const string FonteEventLog = "JP Help Desk Agent";
 
+// ---------- Acesso remoto: "JpHelpDesk.Agent.exe sessao-helper <pipe>" (aberto pelo serviço na sessão do usuário) ----------
+// Antes de tudo: o helper não lê configuração, não grava logs nem acessa a rede; fala só com o serviço pelo pipe.
+
+if (args.Length > 0 && args[0] == ComandoSessaoHelper.Comando)
+{
+    return await ComandoSessaoHelper.ExecutarAsync(args);
+}
+
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 {
     Args = args,
