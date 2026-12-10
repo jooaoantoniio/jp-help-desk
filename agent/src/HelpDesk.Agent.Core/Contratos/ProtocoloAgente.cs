@@ -12,6 +12,7 @@ public static class ProtocoloAgente
     public const string RotaDesafio = "api/agentes/desafio";
     public const string RotaAutenticar = "api/agentes/autenticar";
     public const string RotaHub = "hubs/agentes";
+    public const string RotaInventario = "api/agentes/inventario";
 
     /// <summary>Métodos do hub chamados pelo agente.</summary>
     public static class MetodosHub
@@ -19,6 +20,16 @@ public static class ProtocoloAgente
         public const string Heartbeat = "Heartbeat";
         public const string AtualizarIdentificacao = "AtualizarIdentificacao";
         public const string EnviarLogs = "EnviarLogs";
+    }
+
+    /// <summary>
+    /// Mensagens do servidor para o agente. Lista fechada: o agente só reage a estes nomes, sem parâmetros
+    /// que virem comandos (nada de execução arbitrária).
+    /// </summary>
+    public static class MensagensServidor
+    {
+        /// <summary>O técnico pediu um inventário novo agora.</summary>
+        public const string SolicitarInventario = "SolicitarInventario";
     }
 
     /// <summary>Máximo de registros de log por chamada aceito pelo hub.</summary>

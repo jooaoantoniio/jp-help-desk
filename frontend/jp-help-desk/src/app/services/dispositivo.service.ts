@@ -13,6 +13,7 @@ import {
   TokenRegistroCriado,
   TokenRegistroRequest,
 } from '../models/dispositivo';
+import { Inventario } from '../models/inventario';
 import { paraHttpParams } from './http-params';
 
 /**
@@ -38,6 +39,16 @@ export class DispositivoService {
 
   logs(id: string, paginacao: Paginacao = {}): Observable<ResultadoPaginado<LogAgente>> {
     return this.http.get<ResultadoPaginado<LogAgente>>(`${this.url}/${id}/logs`, { params: paraHttpParams(paginacao) });
+  }
+
+  /** Inventário mais recente; null quando o agente ainda não enviou nenhum (a API responde 204). */
+  inventario(id: string): Observable<Inventario | null> {
+    return this.http.get<Inventario | null>(`${this.url}/${id}/inventario`);
+  }
+
+  /** Pede ao agente online uma coleta agora (202). Offline: 409. */
+  solicitarInventario(id: string): Observable<void> {
+    return this.http.post<void>(`${this.url}/${id}/inventario/solicitacoes`, null);
   }
 
   revogar(id: string): Observable<void> {

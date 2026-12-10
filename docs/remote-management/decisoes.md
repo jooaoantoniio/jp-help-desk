@@ -144,3 +144,33 @@ protegida, sem deixar o token em log, registro ou disco fora dela.
 remoto sem sobras; recusa de primeira instalação sem token; serviço automático como LocalSystem; recuperação (processo
 morto, Windows reiniciou em ~61 s); chave de máquina não exportável; pasta só SYSTEM/Administradores; token ausente de
 16 logs e do Visualizador de Eventos; reconexão após queda da API; revogação; desinstalação sem sobras.
+
+## ADR-013 — Inventário (Fase 2) (2026-12-09)
+
+**Contexto:** o painel precisa mostrar hostname, usuários, rede, domínio, sistema, CPU, memória, discos, fabricante,
+modelo, número de série e programas instalados, sem pesar na máquina gerenciada nem no banco.
+
+**Decisões:**
+- **Coleta** no projeto `HelpDesk.Agent.Inventory`, com o pacote `System.Management` (WMI): `Win32_ComputerSystem`,
+  `Win32_BIOS`, `Win32_Processor`, `Win32_PhysicalMemory`, `MSFT_PhysicalDisk` (com recuo para `Win32_DiskDrive`).
+  Usuários pela API WTS, volumes por `DriveInfo`, rede por `NetworkInterface`. Cada parte falha sozinha: um erro de WMI
+  não impede o envio do resto. Textos genéricos de firmware ("To be filled by O.E.M.", "Default string"…) viram vazio.
+- **Programas instalados pelas chaves `Uninstall` do registro** (HKLM 64/32 bits e perfis carregados em HKU), **nunca
+  `Win32_Product`**: essa classe é lenta e dispara a verificação/reparo de todos os MSI da máquina. Ficam de fora
+  componentes de sistema (`SystemComponent=1`), atualizações (`ParentKeyName`, `ReleaseType`, nomes `KBnnnnnn`).
+- **Rede**: entra todo adaptador ativo com IP utilizável (APIPA fora). Não se filtra "virtual" pelo nome — VPN e
+  Hyper-V são informação útil para o técnico. O índice de zona IPv6 (`%16`) é removido no agente e no servidor.
+- **Envio por REST** (`POST /api/agentes/inventario`, JWT de agente), não pelo hub: o SignalR limita mensagens a 32 KB
+  e o inventário com milhares de programas passa disso. Limite de 2 MB no corpo (`RequestSizeLimit` → 413) e limites
+  de quantidade validados (ex.: 3000 programas).
+- **Quando enviar**: na primeira conexão; depois a cada 6 h **somente se mudou** (hash SHA-256 que ignora o horário da
+  coleta e arredonda o espaço livre para GiB, para não reenviar por oscilação de poucos MB). Pedido do técnico sempre envia.
+  Falha no envio não derruba o canal WSS; nova tentativa em 5 min.
+- **Pedido do técnico**: mensagem fixa e sem parâmetros `SolicitarInventario` do servidor para o agente
+  (`POST /api/dispositivos/{id}/inventario/solicitacoes` → 202; offline → 409; revogado → 400). Auditada como
+  `INVENTARIO_SOLICITADO`. Nenhum conteúdo vindo do servidor é executado.
+- **Banco: só a coleta mais recente** (um registro por dispositivo; listas como *owned types* em tabelas próprias,
+  apagadas em cascata). Histórico de mudanças fica para a Fase 5 (RMM), onde terá uso real (alertas, relatórios).
+
+**Validação (agente instalado como serviço, HTTPS real):** 0 falhas — dados conferidos com WMI/SO desta máquina; pedido
+do técnico trouxe dados novos em ~1–2 s; corpo normal → 204, corpo de 3 MB → 413 no Kestrel real.

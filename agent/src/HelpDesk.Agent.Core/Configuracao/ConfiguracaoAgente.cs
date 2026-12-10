@@ -37,6 +37,12 @@ public class OpcoesAgente
 
     public int IntervaloHeartbeatSegundos { get; set; } = 30;
 
+    /// <summary>
+    /// De quanto em quanto tempo o inventário é coletado de novo enquanto conectado. Só é enviado se algo
+    /// mudou; a primeira coleta depois de iniciar e os pedidos do técnico são sempre enviados.
+    /// </summary>
+    public double IntervaloInventarioHoras { get; set; } = 6;
+
     /// <summary>Primeiro atraso de reconexão; dobra a cada falha até <see cref="AtrasoMaximoReconexaoSegundos"/>.</summary>
     public double AtrasoInicialReconexaoSegundos { get; set; } = 1;
 

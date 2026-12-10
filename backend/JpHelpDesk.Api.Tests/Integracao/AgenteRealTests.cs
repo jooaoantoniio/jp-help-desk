@@ -90,6 +90,56 @@ public class AgenteRealTests(ApiFactory api)
         Assert.False((await agente.ObterComoEquipeAsync()).GetProperty("online").GetBoolean());
     }
 
+    // ---------- Inventário (Fase 2) ----------
+
+    [Fact]
+    public async Task Agente_envia_inventario_ao_conectar_e_a_equipe_ve()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api);
+        await agente.EsperarSituacaoAsync(SituacaoAgente.Conectado);
+
+        var inventario = await agente.EsperarInventarioAsync();
+
+        Assert.Equal("Lenovo", inventario.GetProperty("hardware").GetProperty("fabricante").GetString());
+        Assert.Equal("Visual Studio Code", inventario.GetProperty("softwares")[0].GetProperty("nome").GetString());
+        Assert.Equal(1, agente.Runtime.InventariosEnviados);
+    }
+
+    [Fact]
+    public async Task Pedido_do_tecnico_faz_o_agente_coletar_e_enviar_de_novo()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api);
+        await agente.EsperarSituacaoAsync(SituacaoAgente.Conectado);
+        var primeiro = (await agente.EsperarInventarioAsync()).GetProperty("recebidoEm").GetDateTimeOffset();
+        await Esperar.AteAsync(async () => (await agente.ObterComoEquipeAsync()).GetProperty("online").GetBoolean());
+
+        var tecnico = await api.ClienteComoAsync(ApiFactory.Tecnico);
+        await (await tecnico.PostAsync($"/api/dispositivos/{agente.Runtime.DispositivoId}/inventario/solicitacoes", null))
+            .EsperarAsync(HttpStatusCode.Accepted);
+
+        // Mesmo sem mudança na máquina, o pedido do técnico sempre gera envio.
+        await Esperar.AteAsync(async () =>
+            (await agente.EsperarInventarioAsync()).GetProperty("recebidoEm").GetDateTimeOffset() > primeiro);
+        Assert.Equal(2, agente.Runtime.InventariosEnviados);
+    }
+
+    [Fact]
+    public async Task Coleta_periodica_so_envia_quando_algo_muda()
+    {
+        // Intervalo de ~0,5 s para o teste (produção: 6 h).
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api, intervaloInventarioHoras: 0.5 / 3600);
+        await agente.EsperarSituacaoAsync(SituacaoAgente.Conectado);
+        await agente.EsperarInventarioAsync();
+
+        await Esperar.AteAsync(() => Task.FromResult(agente.Coletor.Coletas >= 4));
+        Assert.Equal(1, agente.Runtime.InventariosEnviados); // várias coletas, nenhuma mudança, nenhum reenvio
+
+        agente.Coletor.Programa = "Visual Studio Code 2";
+        await Esperar.AteAsync(() => Task.FromResult(agente.Runtime.InventariosEnviados == 2));
+        await Esperar.AteAsync(async () =>
+            (await agente.EsperarInventarioAsync()).GetProperty("softwares")[0].GetProperty("nome").GetString() == "Visual Studio Code 2");
+    }
+
     [Fact]
     public async Task Token_de_instalacao_invalido_deixa_o_agente_aguardando_configuracao()
     {
@@ -109,7 +159,7 @@ public class AgenteRealTests(ApiFactory api)
         private readonly List<SituacaoAgente> _historico = [];
         private Task _execucao = Task.CompletedTask;
 
-        private AgenteEmExecucao(ApiFactory api, string token, int heartbeatSegundos)
+        private AgenteEmExecucao(ApiFactory api, string token, int heartbeatSegundos, double intervaloInventarioHoras)
         {
             _api = api;
             Configuracao = new ConfiguracaoFixa(new ConfiguracaoAgente("http://localhost/", token));
@@ -118,10 +168,11 @@ public class AgenteRealTests(ApiFactory api)
                 {
                     PermitirHttpLocal = true,
                     IntervaloHeartbeatSegundos = heartbeatSegundos,
+                    IntervaloInventarioHoras = intervaloInventarioHoras,
                     AtrasoInicialReconexaoSegundos = 0.1,
                     AtrasoMaximoReconexaoSegundos = 0.5
                 },
-                Configuracao, Estado, new ProvedorChaveMemoria(), new SistemaFixo(), Logs,
+                Configuracao, Estado, new ProvedorChaveMemoria(), new SistemaFixo(), Coletor, Logs,
                 new TransporteTestServer(api), TimeProvider.System, NullLogger<AgenteRuntime>.Instance);
             Runtime.SituacaoAlterada += s => { lock (_historico) { _historico.Add(s); } };
         }
@@ -130,12 +181,33 @@ public class AgenteRealTests(ApiFactory api)
         public ConfiguracaoFixa Configuracao { get; }
         public EstadoMemoria Estado { get; } = new();
         public FilaLogsRemotos Logs { get; } = new();
+        public ColetorFixo Coletor { get; } = new();
 
-        public static async Task<AgenteEmExecucao> IniciarAsync(ApiFactory api, string? token = null, int heartbeatSegundos = 30)
+        public static async Task<AgenteEmExecucao> IniciarAsync(
+            ApiFactory api, string? token = null, int heartbeatSegundos = 30, double intervaloInventarioHoras = 6)
         {
-            var agente = new AgenteEmExecucao(api, token ?? await AgenteDeTeste.CriarTokenRegistroAsync(api), heartbeatSegundos);
+            var agente = new AgenteEmExecucao(api, token ?? await AgenteDeTeste.CriarTokenRegistroAsync(api), heartbeatSegundos, intervaloInventarioHoras);
             agente._execucao = agente.Runtime.ExecutarAsync(agente._cancelamento.Token);
             return agente;
+        }
+
+        /// <summary>Espera o inventário existir no servidor e devolve como a equipe o vê.</summary>
+        public async Task<JsonElement> EsperarInventarioAsync()
+        {
+            var tecnico = await _api.ClienteComoAsync(ApiFactory.Tecnico);
+            JsonElement inventario = default;
+            await Esperar.AteAsync(async () =>
+            {
+                var resposta = await tecnico.GetAsync($"/api/dispositivos/{Runtime.DispositivoId}/inventario");
+                if (resposta.StatusCode != HttpStatusCode.OK)
+                {
+                    return false;
+                }
+
+                inventario = await resposta.EsperarAsync(HttpStatusCode.OK);
+                return true;
+            }, segundos: 15);
+            return inventario;
         }
 
         public Task EsperarSituacaoAsync(SituacaoAgente situacao) =>
@@ -220,6 +292,31 @@ public class AgenteRealTests(ApiFactory api)
         public void Salvar(EstadoAgente estado) => Atual = estado;
 
         public void Apagar() => Atual = null;
+    }
+
+    /// <summary>
+    /// Coletor com dados fixos (o real usa WMI e só existe no Windows; estes testes também rodam no Linux do CI).
+    /// </summary>
+    private sealed class ColetorFixo : IColetorInventario
+    {
+        private int _coletas;
+
+        public int Coletas => Volatile.Read(ref _coletas);
+
+        public volatile string Programa = "Visual Studio Code";
+
+        public InventarioAgente Coletar()
+        {
+            Interlocked.Increment(ref _coletas);
+            return new InventarioAgente(
+                DateTimeOffset.UtcNow,
+                new HardwareInventario("Lenovo", "ThinkPad T14", "PF3ABC12", "AMD Ryzen 7 PRO 5850U", 8, 16, 32L << 30),
+                [new SessaoUsuarioInventario(@"EMPRESA\joao", "Console", true)],
+                [new DiscoInventario("WDC PC SN730", 512L * 1000 * 1000 * 1000, "SSD", "NVMe")],
+                [new VolumeInventario("C:", "Windows", "NTFS", 476L << 30, 120L << 30)],
+                [new RedeInventario("Wi-Fi", "Intel(R) Wi-Fi 6 AX200", "AA-BB-CC-00-11-22", ["192.168.1.20"], [], ["192.168.1.1"], 866)],
+                [new SoftwareInventario(Programa, "1.96.0", "Microsoft Corporation", new DateOnly(2026, 11, 3), "Usuário", null)]);
+        }
     }
 
     private sealed class SistemaFixo : IInformacoesSistema

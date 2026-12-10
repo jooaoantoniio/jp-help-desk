@@ -64,6 +64,31 @@ public sealed class ClienteApiAgente(HttpClient http)
         };
     }
 
+    /// <summary>Envia o inventário (POST com o token de agente — o mesmo usado no canal WSS).</summary>
+    public async Task EnviarInventarioAsync(string tokenAcesso, InventarioAgente inventario, CancellationToken ct)
+    {
+        using var requisicao = new HttpRequestMessage(HttpMethod.Post, ProtocoloAgente.RotaInventario)
+        {
+            Content = JsonContent.Create(inventario, options: Json)
+        };
+        requisicao.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", tokenAcesso);
+
+        using var resposta = await http.SendAsync(requisicao, ct);
+        if (resposta.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        var detalhe = await DetalheAsync(resposta, ct);
+        throw resposta.StatusCode switch
+        {
+            HttpStatusCode.Forbidden => new DispositivoRevogadoException(detalhe),
+            HttpStatusCode.Unauthorized => new AutenticacaoRecusadaException(detalhe),
+            HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge => new DadosRecusadosException(detalhe),
+            _ => new FalhaTemporariaException($"Envio do inventário falhou com HTTP {(int)resposta.StatusCode}: {detalhe}")
+        };
+    }
+
     private static async Task<T> LerAsync<T>(HttpResponseMessage resposta, CancellationToken ct) =>
         await resposta.Content.ReadFromJsonAsync<T>(Json, ct)
             ?? throw new FalhaTemporariaException($"Resposta vazia do servidor ({typeof(T).Name}).");

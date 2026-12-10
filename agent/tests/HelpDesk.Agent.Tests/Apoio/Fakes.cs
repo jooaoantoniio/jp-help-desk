@@ -62,6 +62,18 @@ internal sealed class EstadoEmMemoria : IRepositorioEstado
     public void Apagar() => Atual = null;
 }
 
+internal sealed class ColetorInventarioDeTeste : IColetorInventario
+{
+    public int Coletas;
+
+    public InventarioAgente Coletar()
+    {
+        Interlocked.Increment(ref Coletas);
+        return new InventarioAgente(DateTimeOffset.UtcNow,
+            new HardwareInventario("Fabricante", "Modelo", "SN1", "CPU", 4, 8, 8L << 30), [], [], [], [], []);
+    }
+}
+
 internal sealed class SistemaDeTeste : IInformacoesSistema
 {
     public IdentificacaoAgente Obter() =>

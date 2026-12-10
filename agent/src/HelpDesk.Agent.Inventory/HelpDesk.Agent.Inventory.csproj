@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Inventário do computador (Fase 2): hardware via WMI, discos, volumes, rede, sessões de usuário (WTS)
+    e programas instalados (registro). Exclusivo de Windows.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- LibraryImport (P/Invoke gerado em compilação) para a API WTS de sessões. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Management" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HelpDesk.Agent.Core\HelpDesk.Agent.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HelpDesk.Agent.Tests" />
+  </ItemGroup>
+
+</Project>

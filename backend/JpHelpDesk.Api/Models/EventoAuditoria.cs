@@ -31,4 +31,5 @@ public static class AcoesAuditoria
     public const string RegistroRecusado = "REGISTRO_RECUSADO";
     public const string DispositivoRevogado = "DISPOSITIVO_REVOGADO";
     public const string AutenticacaoAgenteRecusada = "AUTENTICACAO_AGENTE_RECUSADA";
+    public const string InventarioSolicitado = "INVENTARIO_SOLICITADO";
 }

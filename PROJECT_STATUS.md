@@ -6,7 +6,31 @@ Arquitetura: [docs/remote-management/arquitetura.md](docs/remote-management/arqu
 Decisões: [docs/remote-management/decisoes.md](docs/remote-management/decisoes.md) ·
 Agente: [agent/README.md](agent/README.md)
 
-## Fase atual: 1 — Fundação (**aceita** em 2026-12-09; Fase 2 liberada)
+## Fase atual: 2 — Inventário (**implementada e validada**; aguardando aceite)
+
+| # | Item | Status |
+|---|---|---|
+| 1 | Hostname, domínio, sistema operacional | **Feito** (vindos da Fase 1, exibidos na aba Inventário) |
+| 2 | Usuários conectados | **Feito** — sessões WTS (console/remota, ativa/desconectada) |
+| 3 | IP e MAC | **Feito** — adaptadores ativos com IPv4/IPv6, gateways, velocidade |
+| 4 | CPU, memória | **Feito** — WMI (`Win32_Processor`, `Win32_PhysicalMemory`) |
+| 5 | Discos | **Feito** — físicos (`MSFT_PhysicalDisk`, recuo `Win32_DiskDrive`) e volumes com uso |
+| 6 | Fabricante, modelo, número de série | **Feito** — `Win32_ComputerSystem`/`Win32_BIOS`, textos genéricos de firmware descartados |
+| 7 | Programas instalados | **Feito** — chaves `Uninstall` do registro (máquina 64/32 bits e usuários), sem `Win32_Product` |
+| 8 | Envio ao backend | **Feito** — REST com JWT de agente, só quando muda (hash), limite de 2 MB |
+| 9 | Exibir no painel web | **Feito e validado** — aba "Inventário" no detalhe do dispositivo, filtro de programas, botão "Atualizar inventário agora" |
+
+Decisões: ADR-013. Banco: 6 tabelas novas, migration `20261210001239_RemoteManagementFase2Inventario` (só criações).
+
+### Validação da Fase 2
+
+Teste de aceite com o agente **instalado como serviço** (script elevado, HTTPS real): **0 falhas**.
+- Dados do inventário conferidos com WMI/SO desta máquina (fabricante, modelo, série, CPU, memória, discos, rede, programas).
+- "Atualizar inventário agora" → dados novos na tela em ~1–2 s.
+- Corpo normal → 204; corpo de 3 MB → 413 no Kestrel real.
+- Tela conferida no Edge (desktop e celular 390 px): filtro, botão de atualizar, sem erros no console.
+- Desinstalação ao final sem sobras.
+## Fase 1 — Fundação (**aceita** em 2026-12-09)
 
 | # | Item | Status |
 |---|---|---|
@@ -41,12 +65,14 @@ Agente: [agent/README.md](agent/README.md)
 
 | Suíte | Total | Situação |
 |---|---|---|
-| Backend (`dotnet test --solution backend/JpHelpDesk.slnx`) | 103 (76 originais + 22 Remote Management + 5 contrato com o agente real) | todos passando, 5 execuções seguidas |
-| Agente (`dotnet test --solution agent/HelpDesk.Agent.slnx`) | 68 | 67 passando, 1 ignorado localmente (ACL exige administrador; roda no CI) |
-| Frontend (`npx ng test --watch=false`) | 79 (58 originais + 21 da tela Dispositivos) | todos passando |
+| Backend (`dotnet test --solution backend/JpHelpDesk.slnx`) | 118 (76 originais + 42 do Remote Management, 8 deles de contrato com o agente real) | todos passando, 8 execuções seguidas |
+| Agente (`dotnet test --solution agent/HelpDesk.Agent.slnx`) | 98 | 97 passando, 1 ignorado localmente (ACL exige administrador; roda no CI) |
+| Frontend (`npx ng test --watch=false`) | 90 (58 originais + 21 da tela Dispositivos + 11 do inventário) | todos passando |
 
 Testes de mutação: desligar o uso único do desafio, a checagem de revogação, a remoção do token do disco
 ou a reconexão faz testes falharem. No frontend, liberar as ações de administrador para o técnico faz teste falhar.
+Fase 2: desligar a detecção de mudança (hash) faz teste falhar; no frontend, remover a condição de parada da espera
+pelo inventário novo faz 2 testes falharem.
 
 CI: job `Windows Agent` (windows-latest: build, testes e instalador WiX — EXE e MSI como artefatos).
 
@@ -63,7 +89,15 @@ o token em texto puro no log do MSI (entrega pela tabela Registry) — corrigido
 - Instalador só x64 (ARM64 executa o x64 por emulação; pacote nativo ARM64 fica para depois).
 - O token de instalação consumido sem que o agente consiga gravar o estado (queda de energia exatamente nesse
   instante) exige um token novo — documentado, aceitável.
-- Banco de desenvolvimento local: registros "DESKTOP-VF9B2T8" das validações (os do teste do instalador ficaram revogados).
+- Banco de desenvolvimento local: registros "DESKTOP-VF9B2T8" das validações (os do teste do instalador ficaram revogados);
+  os dispositivos de teste do aceite da Fase 2 foram removidos.
+- O `TestServer` dos testes de integração não aplica `RequestSizeLimit`: o teste confere o atributo, e o 413 foi
+  verificado no Kestrel real.
+- Com a API no perfil `https`, o proxy do `ng serve` precisa apontar para `https://localhost:7258` (o perfil redireciona
+  http→https e quebra o proxy padrão).
+- Se o teste de aceite falhar no meio, o certificado é removido mas o agente fica instalado: rodar a etapa
+  `desinstalar` antes de repetir.
+- Inventário guarda só a coleta mais recente; histórico fica para a Fase 5 (ADR-013).
 - A primeira tentativa do teste com reinício falhou: no boot, o `JpHelpDesk.Agent.exe` não existia mais (o agente
   tinha rodado e encerrado normalmente; o Defender não detectou nada). A causa provável é uma exclusão agendada para
   o boot deixada por uma rodada anterior do teste de aceite. Não foi comprovada, porque os logs daquela rodada já
@@ -72,11 +106,10 @@ o token em texto puro no log do MSI (entrega pela tabela Registry) — corrigido
   nenhuma exclusão pendente atinge o agente. Se o sintoma voltar, inspecionar `PendingFileRenameOperations` logo
   após a desinstalação.
 
-## Próximas etapas da Fase 1
+## Próximas etapas
 
-1. ~~Teste com reinício~~ — **passou** em 2026-12-09.
-2. ~~Declarar a Fase 1 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-09.
+1. Declarar a Fase 2 aceita (responsável do projeto).
 
-## Próximas fases (a Fase 2 está liberada; as seguintes dependem do aceite da anterior)
+## Próximas fases (cada uma depende do aceite da anterior)
 
-2 Inventário · 3 Terminal remoto · 4 Acesso remoto (WebRTC) · 5 Recursos RMM
+3 Terminal remoto · 4 Acesso remoto (WebRTC) · 5 Recursos RMM

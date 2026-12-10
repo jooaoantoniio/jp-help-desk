@@ -17,7 +17,7 @@ namespace JpHelpDesk.Api.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.12")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -341,6 +341,47 @@ namespace JpHelpDesk.Api.Migrations
                     b.ToTable("HistoricosChamado", (string)null);
                 });
 
+            modelBuilder.Entity("JpHelpDesk.Api.Models.InventarioDispositivo", b =>
+                {
+                    b.Property<Guid>("DispositivoId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ColetadoEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Fabricante")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<long?>("MemoriaTotalBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Modelo")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<int?>("NucleosFisicos")
+                        .HasColumnType("int");
+
+                    b.Property<string>("NumeroSerie")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Processador")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<int?>("ProcessadoresLogicos")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("RecebidoEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("DispositivoId");
+
+                    b.ToTable("InventariosDispositivo", (string)null);
+                });
+
             modelBuilder.Entity("JpHelpDesk.Api.Models.LogAgente", b =>
                 {
                     b.Property<long>("Id")
@@ -540,6 +581,239 @@ namespace JpHelpDesk.Api.Migrations
                     b.Navigation("Chamado");
 
                     b.Navigation("Usuario");
+                });
+
+            modelBuilder.Entity("JpHelpDesk.Api.Models.InventarioDispositivo", b =>
+                {
+                    b.HasOne("JpHelpDesk.Api.Models.Dispositivo", "Dispositivo")
+                        .WithOne()
+                        .HasForeignKey("JpHelpDesk.Api.Models.InventarioDispositivo", "DispositivoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.OwnsMany("JpHelpDesk.Api.Models.DiscoInventario", "Discos", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("int");
+
+                            SqlServerPropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<string>("Barramento")
+                                .HasMaxLength(100)
+                                .HasColumnType("nvarchar(100)");
+
+                            b1.Property<Guid>("DispositivoId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Modelo")
+                                .IsRequired()
+                                .HasMaxLength(255)
+                                .HasColumnType("nvarchar(255)");
+
+                            b1.Property<long>("TamanhoBytes")
+                                .HasColumnType("bigint");
+
+                            b1.Property<string>("TipoMidia")
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("DispositivoId");
+
+                            b1.ToTable("DiscosInventario", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("DispositivoId");
+                        });
+
+                    b.OwnsMany("JpHelpDesk.Api.Models.RedeInventario", "Redes", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("int");
+
+                            SqlServerPropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<string>("Descricao")
+                                .IsRequired()
+                                .HasMaxLength(255)
+                                .HasColumnType("nvarchar(255)");
+
+                            b1.Property<Guid>("DispositivoId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.PrimitiveCollection<string>("Gateways")
+                                .IsRequired()
+                                .HasMaxLength(1000)
+                                .HasColumnType("nvarchar(1000)");
+
+                            b1.PrimitiveCollection<string>("Ipv4")
+                                .IsRequired()
+                                .HasMaxLength(1000)
+                                .HasColumnType("nvarchar(1000)");
+
+                            b1.PrimitiveCollection<string>("Ipv6")
+                                .IsRequired()
+                                .HasMaxLength(1000)
+                                .HasColumnType("nvarchar(1000)");
+
+                            b1.Property<string>("Mac")
+                                .HasMaxLength(17)
+                                .HasColumnType("nvarchar(17)");
+
+                            b1.Property<string>("Nome")
+                                .IsRequired()
+                                .HasMaxLength(255)
+                                .HasColumnType("nvarchar(255)");
+
+                            b1.Property<long?>("VelocidadeMbps")
+                                .HasColumnType("bigint");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("DispositivoId");
+
+                            b1.ToTable("RedesInventario", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("DispositivoId");
+                        });
+
+                    b.OwnsMany("JpHelpDesk.Api.Models.SessaoUsuarioInventario", "Sessoes", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("int");
+
+                            SqlServerPropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<bool>("Ativa")
+                                .HasColumnType("bit");
+
+                            b1.Property<Guid>("DispositivoId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("TipoSessao")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<string>("Usuario")
+                                .IsRequired()
+                                .HasMaxLength(100)
+                                .HasColumnType("nvarchar(100)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("DispositivoId");
+
+                            b1.ToTable("SessoesInventario", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("DispositivoId");
+                        });
+
+                    b.OwnsMany("JpHelpDesk.Api.Models.SoftwareInventario", "Softwares", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("int");
+
+                            SqlServerPropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<string>("Arquitetura")
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)");
+
+                            b1.Property<Guid>("DispositivoId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Escopo")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<string>("Fabricante")
+                                .HasMaxLength(255)
+                                .HasColumnType("nvarchar(255)");
+
+                            b1.Property<DateOnly?>("InstaladoEm")
+                                .HasColumnType("date");
+
+                            b1.Property<string>("Nome")
+                                .IsRequired()
+                                .HasMaxLength(255)
+                                .HasColumnType("nvarchar(255)");
+
+                            b1.Property<string>("Versao")
+                                .HasMaxLength(100)
+                                .HasColumnType("nvarchar(100)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("DispositivoId");
+
+                            b1.HasIndex("Nome");
+
+                            b1.ToTable("SoftwaresInventario", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("DispositivoId");
+                        });
+
+                    b.OwnsMany("JpHelpDesk.Api.Models.VolumeInventario", "Volumes", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("int");
+
+                            SqlServerPropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<Guid>("DispositivoId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Letra")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)");
+
+                            b1.Property<long>("LivreBytes")
+                                .HasColumnType("bigint");
+
+                            b1.Property<string>("Rotulo")
+                                .HasMaxLength(100)
+                                .HasColumnType("nvarchar(100)");
+
+                            b1.Property<string>("SistemaArquivos")
+                                .HasMaxLength(100)
+                                .HasColumnType("nvarchar(100)");
+
+                            b1.Property<long>("TamanhoBytes")
+                                .HasColumnType("bigint");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("DispositivoId");
+
+                            b1.ToTable("VolumesInventario", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("DispositivoId");
+                        });
+
+                    b.Navigation("Discos");
+
+                    b.Navigation("Dispositivo");
+
+                    b.Navigation("Redes");
+
+                    b.Navigation("Sessoes");
+
+                    b.Navigation("Softwares");
+
+                    b.Navigation("Volumes");
                 });
 
             modelBuilder.Entity("JpHelpDesk.Api.Models.LogAgente", b =>

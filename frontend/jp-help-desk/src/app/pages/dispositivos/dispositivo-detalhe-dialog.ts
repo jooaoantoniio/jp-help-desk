@@ -9,6 +9,7 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { ACAO_AUDITORIA_LABEL, Dispositivo } from '../../models/dispositivo';
 import { DispositivoService } from '../../services/dispositivo.service';
 import { mensagemErro } from '../../services/erro-api';
+import { InventarioDispositivo } from './inventario-dispositivo';
 
 export interface DispositivoDetalheDados {
   dispositivo: Dispositivo;
@@ -16,10 +17,10 @@ export interface DispositivoDetalheDados {
   ehAdmin: boolean;
 }
 
-/** Dados completos do computador, avisos/erros enviados pelo agente e trilha de auditoria. */
+/** Dados completos do computador, inventário, avisos/erros enviados pelo agente e trilha de auditoria. */
 @Component({
   selector: 'app-dispositivo-detalhe-dialog',
-  imports: [DatePipe, MatDialogModule, MatButtonModule, MatIconModule, MatProgressBarModule, MatTabsModule],
+  imports: [DatePipe, MatDialogModule, MatButtonModule, MatIconModule, MatProgressBarModule, MatTabsModule, InventarioDispositivo],
   template: `
     <h2 mat-dialog-title>{{ d.hostname }}</h2>
     <mat-dialog-content>
@@ -49,6 +50,10 @@ export interface DispositivoDetalheDados {
             <dt>Impressão digital da chave</dt>
             <dd class="mono quebra" title="SHA-256 da chave pública do agente">{{ d.impressaoDigitalChave }}</dd>
           </dl>
+        </mat-tab>
+
+        <mat-tab label="Inventário">
+          <app-inventario-dispositivo [dispositivo]="d" />
         </mat-tab>
 
         <mat-tab label="Logs do agente">

@@ -54,7 +54,8 @@ flowchart LR
 | Agent Communication | Hub SignalR `/hubs/agentes` (WebSocket; WSS com TLS) — `AgentesHub` |
 | Audit Logs | Tabela `EventosAuditoria`, `GET /api/dispositivos/auditoria` — `AuditoriaService` |
 | Logs remotos do agente | Tabela `LogsAgente`, hub `EnviarLogs`, `GET /api/dispositivos/{id}/logs` |
-| Device Inventory, Remote Commands, Remote Sessions, WebRTC Signaling | Fases 2 a 5 |
+| Device Inventory | `POST /api/agentes/inventario` (agente), `GET /api/dispositivos/{id}/inventario`, `POST …/inventario/solicitacoes` — `InventarioService` (Fase 2) |
+| Remote Commands, Remote Sessions, WebRTC Signaling | Fases 3 a 5 |
 
 ### Banco de dados (mesmo banco, 4 tabelas novas)
 
@@ -108,6 +109,47 @@ erDiagram
 
 Migration: `20261209194011_RemoteManagementFase1` (somente `CREATE TABLE`/índices; nenhuma tabela existente muda).
 
+### Inventário (Fase 2: mais 6 tabelas)
+
+```mermaid
+erDiagram
+    DISPOSITIVO ||--o| INVENTARIO_DISPOSITIVO : "coleta mais recente"
+    INVENTARIO_DISPOSITIVO ||--o{ SESSAO_INVENTARIO : ""
+    INVENTARIO_DISPOSITIVO ||--o{ DISCO_INVENTARIO : ""
+    INVENTARIO_DISPOSITIVO ||--o{ VOLUME_INVENTARIO : ""
+    INVENTARIO_DISPOSITIVO ||--o{ REDE_INVENTARIO : ""
+    INVENTARIO_DISPOSITIVO ||--o{ SOFTWARE_INVENTARIO : ""
+
+    INVENTARIO_DISPOSITIVO {
+        guid DispositivoId PK "e FK"
+        datetimeoffset ColetadoEm
+        datetimeoffset RecebidoEm
+        string Fabricante
+        string Modelo
+        string NumeroSerie
+        string Processador
+        long MemoriaTotalBytes
+    }
+    REDE_INVENTARIO {
+        string Nome
+        string Mac
+        json Ipv4 "listas de endereços em JSON"
+        json Ipv6
+        json Gateways
+    }
+    SOFTWARE_INVENTARIO {
+        string Nome "indexado"
+        string Versao
+        string Fabricante
+        date InstaladoEm
+        string Escopo "Máquina | Usuário"
+    }
+```
+
+Tabelas `InventariosDispositivo`, `SessoesInventario`, `DiscosInventario`, `VolumesInventario`, `RedesInventario`,
+`SoftwaresInventario` (EF Core *owned types*, exclusão em cascata). Guarda só a coleta mais recente (ADR-013).
+Migration: `20261210001239_RemoteManagementFase2Inventario`.
+
 ## Fluxos de segurança
 
 ### 1. Registro (uma vez por instalação)
@@ -151,7 +193,32 @@ sequenceDiagram
     Note over Agente,Hub: queda de rede → sem ping por 30 s → offline;<br/>o agente reconecta com backoff e novo token
 ```
 
-### 3. Revogação
+### 3. Inventário
+
+```mermaid
+sequenceDiagram
+    actor Tecnico as Técnico
+    participant Web as HelpDesk Web
+    participant API
+    participant Hub as Hub /hubs/agentes
+    participant Agente
+
+    Note over Agente: primeira conexão, ou a cada 6 h se o hash mudou
+    Agente->>Agente: coleta (WMI, WTS, registro Uninstall, rede)
+    Agente->>API: POST /api/agentes/inventario (JWT de agente, até 2 MB)
+    API-->>Agente: 204 (substitui a coleta anterior)
+    Tecnico->>Web: "Atualizar inventário agora"
+    Web->>API: POST /api/dispositivos/{id}/inventario/solicitacoes
+    API->>Hub: SolicitarInventario (mensagem fixa, auditada)
+    API-->>Web: 202
+    Hub->>Agente: SolicitarInventario
+    Agente->>API: POST /api/agentes/inventario
+    Web->>API: GET /api/dispositivos/{id}/inventario (a cada 2 s, até 30 s)
+```
+
+O inventário vai por REST, não pelo hub, porque passa do limite de 32 KB por mensagem do SignalR.
+
+### 4. Revogação
 
 O ADMIN revoga o dispositivo → `Ativo = false`, a conexão WSS aberta é **abortada na hora**,
 tokens ainda válidos deixam de ser aceitos (`OnTokenValidated` consulta o banco) e a autenticação
@@ -165,7 +232,7 @@ seguinte responde 403. Tudo vai para a auditoria.
 | `HelpDesk.Agent.Communication` | Cliente HTTP de registro/autenticação, conexão SignalR com reconexão | 1 |
 | `HelpDesk.Agent.Service` | Windows Service (Worker), heartbeat, logs locais (arquivo + Event Log) e remotos | 1 |
 | `HelpDesk.Agent.Installer` | Instalador EXE: copia arquivos, grava configuração, registra o serviço automático | 1 |
-| `HelpDesk.Agent.Inventory` | Coleta de inventário (WMI/CIM, registro) | 2 |
+| `HelpDesk.Agent.Inventory` | Coleta de inventário: WMI (`System.Management`), sessões WTS, programas pelo registro, rede, volumes | 2 |
 | `HelpDesk.Agent.Diagnostics` | Terminal remoto controlado (PowerShell/CMD) | 3 |
 | `HelpDesk.Agent.SessionHelper` | Processo na sessão interativa (captura de tela, entrada); IPC por Named Pipe com ACL | 4 |
 

@@ -2,6 +2,7 @@
 
 Serviço Windows instalado nos computadores gerenciados. Registra o computador no HelpDesk, mantém um canal
 WSS autenticado com o backend, envia heartbeat e reconecta sozinho após quedas de rede.
+Envia também o inventário da máquina (hardware, usuários, rede, discos, programas instalados).
 Arquitetura e decisões: [docs/remote-management](../docs/remote-management/).
 
 ## Projetos
@@ -9,10 +10,11 @@ Arquitetura e decisões: [docs/remote-management](../docs/remote-management/).
 | Projeto | Conteúdo |
 |---|---|
 | `src/HelpDesk.Agent.Core` | Configuração e validação do servidor, chave CNG não exportável, estado, ACL da pasta de dados, dados do Windows, contratos |
-| `src/HelpDesk.Agent.Communication` | Cliente HTTPS (registro, desafio-resposta), `AgenteRuntime` (WSS/SignalR, heartbeat, reconexão, revogação), logs remotos |
+| `src/HelpDesk.Agent.Inventory` | Coleta de inventário: WMI (`System.Management`), sessões WTS, programas pelas chaves `Uninstall` do registro (nunca `Win32_Product`), rede, volumes |
+| `src/HelpDesk.Agent.Communication` | Cliente HTTPS (registro, desafio-resposta, envio do inventário), `AgenteRuntime` (WSS/SignalR, heartbeat, reconexão, revogação, quando enviar o inventário), logs remotos |
 | `src/HelpDesk.Agent.Service` | Windows Service (`JpHelpDeskAgent`), log em arquivo e Event Log; comandos do instalador (`validar`, `configurar`, `remover-dados`) |
 | `installer/msi`, `installer/bundle` | Instalador WiX 7: MSI (serviço, recuperação, Event Log) e EXE (Burn) com tela em pt-BR |
-| `tests/HelpDesk.Agent.Tests` | Testes no Windows (CNG, registro, ACL, decisões do runtime, logs) |
+| `tests/HelpDesk.Agent.Tests` | Testes no Windows (CNG, registro, ACL, decisões do runtime, logs, normalização e coleta real do inventário) |
 
 O teste de contrato com a API real está no backend: `backend/JpHelpDesk.Api.Tests/Integracao/AgenteRealTests.cs`.
 
@@ -26,6 +28,12 @@ O teste de contrato com a API real está no backend: `backend/JpHelpDesk.Api.Tes
 | Repositório de chaves da máquina (CNG) | Chave `JpHelpDesk.Agent.Identidade` — ECDSA P-256, não exportável |
 
 A pasta `%ProgramData%\JpHelpDesk\Agent` fica restrita a SYSTEM e Administradores.
+
+## Inventário
+
+Enviado na primeira conexão, depois a cada `intervaloInventarioHoras` (padrão 6) **só se algo mudou**, e sempre que o
+técnico clica em "Atualizar inventário agora". O log mostra "Inventário coletado em X ms". Regras e motivos:
+[ADR-013](../docs/remote-management/decisoes.md).
 
 ## Rodar em desenvolvimento (sem administrador)
 

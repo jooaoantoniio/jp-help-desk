@@ -51,6 +51,15 @@ public class ConexoesAgentes
         }
     }
 
+    /// <summary>IDs das conexões abertas do dispositivo (para mandar mensagens pelo hub).</summary>
+    public IReadOnlyList<string> ConexoesDe(Guid dispositivoId)
+    {
+        lock (_trava)
+        {
+            return _conexoes.TryGetValue(dispositivoId, out var doDispositivo) ? [.. doDispositivo.Keys] : [];
+        }
+    }
+
     public IReadOnlyCollection<Guid> Online()
     {
         lock (_trava)

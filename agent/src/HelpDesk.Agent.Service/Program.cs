@@ -4,6 +4,7 @@ using HelpDesk.Agent.Core.Armazenamento;
 using HelpDesk.Agent.Core.Configuracao;
 using HelpDesk.Agent.Core.Identidade;
 using HelpDesk.Agent.Core.Sistema;
+using HelpDesk.Agent.Inventory;
 using HelpDesk.Agent.Service;
 using HelpDesk.Agent.Service.Instalacao;
 using HelpDesk.Agent.Service.Logging;
@@ -123,6 +124,7 @@ builder.Services.AddSingleton<IFonteConfiguracao>(new ArquivoConfiguracao(caminh
 builder.Services.AddSingleton<IRepositorioEstado>(new ArquivoEstado(Path.Combine(opcoes.DiretorioDados, ArquivoEstado.NomeArquivo)));
 builder.Services.AddSingleton<IProvedorChave>(provedorChave);
 builder.Services.AddSingleton<IInformacoesSistema>(new InformacoesWindows(Versao.Atual));
+builder.Services.AddSingleton<IColetorInventario, ColetorInventarioWindows>();
 builder.Services.AddSingleton<ITransporteAgente, TransportePadrao>();
 builder.Services.AddSingleton<AgenteRuntime>();
 builder.Services.AddHostedService<AgenteWorker>();

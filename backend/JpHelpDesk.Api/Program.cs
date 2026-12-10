@@ -71,6 +71,8 @@ builder.Services.AddScoped<IAuditoriaRepository, AuditoriaRepository>();
 builder.Services.AddScoped<IAuditoriaService, AuditoriaService>();
 builder.Services.AddScoped<IAgenteService, AgenteService>();
 builder.Services.AddScoped<IDispositivoService, DispositivoService>();
+builder.Services.AddScoped<IInventarioRepository, InventarioRepository>();
+builder.Services.AddScoped<IInventarioService, InventarioService>();
 builder.Services.AddSignalR(options =>
     {
         // O agente envia ping a cada 15 s; sem nenhuma mensagem em 30 s a conexão é dada como caída

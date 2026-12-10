@@ -17,6 +17,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<TokenRegistroAgente> TokensRegistroAgente => Set<TokenRegistroAgente>();
     public DbSet<LogAgente> LogsAgente => Set<LogAgente>();
     public DbSet<EventoAuditoria> EventosAuditoria => Set<EventoAuditoria>();
+    public DbSet<InventarioDispositivo> InventariosDispositivo => Set<InventarioDispositivo>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

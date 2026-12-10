@@ -16,7 +16,7 @@ namespace JpHelpDesk.Api.Controllers;
 [Authorize(Policy = Politicas.Equipe)]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
-public class DispositivosController(IDispositivoService service, IAuditoriaService auditoria) : ControllerBase
+public class DispositivosController(IDispositivoService service, IAuditoriaService auditoria, IInventarioService inventario) : ControllerBase
 {
     /// <summary>Lista os dispositivos com status online/offline.</summary>
     /// <response code="200">Página de dispositivos.</response>
@@ -57,6 +57,39 @@ public class DispositivosController(IDispositivoService service, IAuditoriaServi
     public async Task<ActionResult<ResultadoPaginado<LogAgenteResponse>>> Logs(Guid id, [FromQuery] PaginacaoQuery paginacao, CancellationToken cancellationToken)
     {
         return Ok(await service.ListarLogsAsync(id, paginacao, cancellationToken));
+    }
+
+    /// <summary>Inventário mais recente de hardware e software.</summary>
+    /// <response code="200">Inventário.</response>
+    /// <response code="204">O agente ainda não enviou inventário.</response>
+    /// <response code="404">Dispositivo não encontrado.</response>
+    [HttpGet("{id:guid}/inventario")]
+    [ProducesResponseType<InventarioResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<InventarioResponse>> Inventario(Guid id, CancellationToken cancellationToken)
+    {
+        var resposta = await inventario.ObterAsync(id, cancellationToken);
+        return resposta is null ? NoContent() : Ok(resposta);
+    }
+
+    /// <summary>
+    /// Pede ao agente uma coleta de inventário agora. A resposta não espera a coleta: o inventário novo
+    /// aparece em alguns segundos em GET /inventario (campo recebidoEm).
+    /// </summary>
+    /// <response code="202">Pedido enviado ao agente.</response>
+    /// <response code="404">Dispositivo não encontrado.</response>
+    /// <response code="409">Dispositivo offline.</response>
+    /// <response code="400">Dispositivo revogado.</response>
+    [HttpPost("{id:guid}/inventario/solicitacoes")]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> SolicitarInventario(Guid id, CancellationToken cancellationToken)
+    {
+        await inventario.SolicitarAsync(id, Ip(), cancellationToken);
+        return Accepted();
     }
 
     /// <summary>

@@ -58,6 +58,7 @@ public sealed class AgenteRuntime(
     IRepositorioEstado estado,
     IProvedorChave provedorChave,
     IInformacoesSistema sistema,
+    IColetorInventario coletorInventario,
     FilaLogsRemotos filaLogs,
     ITransporteAgente transporte,
     TimeProvider tempo,
@@ -65,15 +66,26 @@ public sealed class AgenteRuntime(
 {
     private static readonly TimeSpan TimeoutChamadaHub = TimeSpan.FromSeconds(15);
 
+    /// <summary>Depois de uma falha no envio do inventário, nova tentativa (sem derrubar o canal).</summary>
+    private static readonly TimeSpan EsperaAposFalhaInventario = TimeSpan.FromMinutes(5);
+
     private IChaveAgente? _chave;
     private List<LogAgenteEntrada> _lotePendente = [];
     private int _conexoesEstabelecidas;
+
+    private DateTimeOffset _proximoInventario = DateTimeOffset.MinValue;
+    private string? _resumoInventarioEnviado;
+    private int _inventarioSolicitado;
+    private int _inventariosEnviados;
 
     public SituacaoAgente Situacao { get; private set; } = SituacaoAgente.Iniciando;
     public Guid? DispositivoId { get; private set; }
 
     /// <summary>Quantas vezes o canal foi aberto com sucesso (1 = primeira conexão; 2+ = reconexões).</summary>
     public int ConexoesEstabelecidas => Volatile.Read(ref _conexoesEstabelecidas);
+
+    /// <summary>Quantos inventários o servidor já aceitou desde que o agente iniciou.</summary>
+    public int InventariosEnviados => Volatile.Read(ref _inventariosEnviados);
 
     /// <summary>Disparado a cada mudança de situação.</summary>
     public event Action<SituacaoAgente>? SituacaoAlterada;
@@ -235,6 +247,14 @@ public sealed class AgenteRuntime(
             return Task.CompletedTask;
         };
 
+        // Única mensagem que o servidor pode mandar nesta fase. Só liga uma marca: a coleta acontece no
+        // loop abaixo, nunca dentro do callback do SignalR.
+        conexao.On(ProtocoloAgente.MensagensServidor.SolicitarInventario, () =>
+        {
+            logger.LogInformation("Servidor pediu um inventário novo.");
+            Interlocked.Exchange(ref _inventarioSolicitado, 1);
+        });
+
         var falhasSeguidas = 0;
         while (true)
         {
@@ -253,7 +273,7 @@ public sealed class AgenteRuntime(
                 logger.LogInformation("Canal WSS conectado ({Servidor}).", servidor.Host);
 
                 await InvocarAsync(conexao, ProtocoloAgente.MetodosHub.AtualizarIdentificacao, sistema.Obter(), ct);
-                var motivo = await LoopConectadoAsync(conexao, fechamento.Task, ct);
+                var motivo = await LoopConectadoAsync(conexao, fechamento.Task, api, tokens, ct);
 
                 logger.LogWarning("Conexão com o servidor perdida: {Motivo}.", motivo?.Message ?? "encerrada pelo servidor");
             }
@@ -292,8 +312,9 @@ public sealed class AgenteRuntime(
         }
     }
 
-    /// <summary>Enquanto conectado: heartbeat periódico e envio dos logs pendentes. Devolve o motivo da queda.</summary>
-    private async Task<Exception?> LoopConectadoAsync(HubConnection conexao, Task<Exception?> fechamento, CancellationToken ct)
+    /// <summary>Enquanto conectado: heartbeat, logs pendentes e inventário. Devolve o motivo da queda.</summary>
+    private async Task<Exception?> LoopConectadoAsync(
+        HubConnection conexao, Task<Exception?> fechamento, ClienteApiAgente api, ProvedorTokenAcesso tokens, CancellationToken ct)
     {
         var intervaloHeartbeat = TimeSpan.FromSeconds(opcoes.IntervaloHeartbeatSegundos);
         var proximoHeartbeat = tempo.GetUtcNow() + intervaloHeartbeat;
@@ -316,6 +337,56 @@ public sealed class AgenteRuntime(
             }
 
             await EnviarLogsAsync(conexao, ct);
+            await EnviarInventarioAsync(api, tokens, ct);
+        }
+    }
+
+    /// <summary>
+    /// Coleta quando chega a hora (primeira conexão e depois a cada <see cref="OpcoesAgente.IntervaloInventarioHoras"/>)
+    /// ou quando o técnico pede. Na coleta periódica, só envia se algo mudou desde o último envio aceito.
+    /// </summary>
+    private async Task EnviarInventarioAsync(ClienteApiAgente api, ProvedorTokenAcesso tokens, CancellationToken ct)
+    {
+        var solicitado = Interlocked.Exchange(ref _inventarioSolicitado, 0) == 1;
+        if (!solicitado && tempo.GetUtcNow() < _proximoInventario)
+        {
+            return;
+        }
+
+        try
+        {
+            var inventario = await Task.Run(coletorInventario.Coletar, ct);
+            var resumo = ResumoInventario.Calcular(inventario);
+            _proximoInventario = tempo.GetUtcNow() + TimeSpan.FromHours(opcoes.IntervaloInventarioHoras);
+
+            if (!solicitado && resumo == _resumoInventarioEnviado)
+            {
+                logger.LogDebug("Inventário sem mudanças desde o último envio.");
+                return;
+            }
+
+            var token = await tokens.ObterAsync(ct) ?? throw new FalhaTemporariaException("Sem token de acesso.");
+            await api.EnviarInventarioAsync(token, inventario, ct);
+
+            _resumoInventarioEnviado = resumo;
+            Interlocked.Increment(ref _inventariosEnviados);
+            logger.LogInformation("Inventário enviado ao servidor{Motivo}.", solicitado ? " (pedido do técnico)" : string.Empty);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception e)
+        {
+            // Inventário é secundário: a falha não derruba o canal (heartbeat e logs seguem).
+            _proximoInventario = tempo.GetUtcNow() + EsperaAposFalhaInventario;
+            if (solicitado)
+            {
+                Interlocked.Exchange(ref _inventarioSolicitado, 1); // o pedido do técnico não se perde
+            }
+
+            logger.LogWarning("Falha ao enviar o inventário ({Erro}). Nova tentativa em {Minutos} min.",
+                e.Message, EsperaAposFalhaInventario.TotalMinutes);
         }
     }
 

@@ -86,6 +86,7 @@ export const ACAO_AUDITORIA_LABEL: Record<string, string> = {
   REGISTRO_RECUSADO: 'Registro recusado',
   DISPOSITIVO_REVOGADO: 'Computador revogado',
   AUTENTICACAO_AGENTE_RECUSADA: 'Autenticação do agente recusada',
+  INVENTARIO_SOLICITADO: 'Inventário solicitado',
 };
 
 /** Situação do token para exibição. */
