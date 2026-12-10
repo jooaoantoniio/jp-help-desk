@@ -3,7 +3,7 @@ using HelpDesk.Agent.Core.Configuracao;
 namespace HelpDesk.Agent.Service.Instalacao;
 
 /// <summary>
-/// <c>JpHelpDesk.Agent.exe configurar --servidor &lt;url&gt; --token &lt;token&gt;</c>: chamado pelo MSI
+/// <c>JpHelpDesk.Agent.exe configurar --servidor &lt;url&gt; --token &lt;token&gt; [--terminal-remoto 1|0]</c>: chamado pelo MSI
 /// (custom action WixSilentExec, como SYSTEM, sem registrar a linha de comando no log).
 /// </summary>
 /// <remarks>
@@ -46,6 +46,7 @@ public static class ComandoConfigurar
     public static DadosInstalador Interpretar(IReadOnlyList<string> args)
     {
         string? servidor = null, token = null;
+        bool? terminal = null;
         for (var i = 1; i < args.Count; i += 2)
         {
             if (i + 1 >= args.Count)
@@ -57,13 +58,27 @@ public static class ComandoConfigurar
             {
                 case "--servidor": servidor = args[i + 1]; break;
                 case "--token": token = args[i + 1]; break;
+                case "--terminal-remoto": terminal = InterpretarTerminal(args[i + 1]); break;
                 // Só ecoa nomes de opção: um valor fora de posição poderia ser o token.
                 default: throw new ConfiguracaoInvalidaException(args[i].StartsWith("--", StringComparison.Ordinal)
                     ? $"Argumento desconhecido: {args[i]}."
-                    : "Argumentos inválidos. Uso: configurar --servidor <url> --token <token>.");
+                    : "Argumentos inválidos. Uso: configurar --servidor <url> --token <token> [--terminal-remoto 1|0].");
             }
         }
 
-        return new DadosInstalador(servidor, token);
+        return new DadosInstalador(servidor, token, terminal);
     }
+
+    /// <summary>
+    /// Valor de TERMINAL_REMOTO: "1"/"sim"/"true" liga, "0"/"nao"/"false" desliga, vazio = não informado
+    /// (o MSI sempre passa a opção; propriedade não definida chega vazia).
+    /// </summary>
+    /// <exception cref="ConfiguracaoInvalidaException">Valor desconhecido.</exception>
+    public static bool? InterpretarTerminal(string valor) => valor.Trim().ToLowerInvariant() switch
+    {
+        "" => null,
+        "1" or "sim" or "true" => true,
+        "0" or "nao" or "não" or "false" => false,
+        _ => throw new ConfiguracaoInvalidaException("TERMINAL_REMOTO deve ser 1 (liberado) ou 0 (bloqueado).")
+    };
 }

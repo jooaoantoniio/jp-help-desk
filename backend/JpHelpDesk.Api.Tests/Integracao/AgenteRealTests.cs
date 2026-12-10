@@ -140,6 +140,107 @@ public class AgenteRealTests(ApiFactory api)
             (await agente.EsperarInventarioAsync()).GetProperty("softwares")[0].GetProperty("nome").GetString() == "Visual Studio Code 2");
     }
 
+    // ---------- Terminal remoto (Fase 3) ----------
+
+    [Fact]
+    public async Task Terminal_executa_no_agente_real_e_o_tecnico_ve_saida_e_resultado()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api, terminal: true);
+        await EsperarTerminalAsync(agente, liberado: true);
+        var tecnico = await TecnicoComTerminalAsync();
+
+        var criado = await (await tecnico.PostAsJsonAsync($"/api/dispositivos/{agente.Runtime.DispositivoId}/comandos",
+            new { shell = "CMD", comando = "echo olá", motivo = "Teste de contrato" })).EsperarAsync(HttpStatusCode.Accepted);
+
+        var final = await EsperarFimAsync(tecnico, agente, criado.GetProperty("id").GetGuid());
+        Assert.Equal("CONCLUIDO", final.GetProperty("comando").GetProperty("status").GetString());
+        Assert.Equal(0, final.GetProperty("comando").GetProperty("codigoSaida").GetInt32());
+        Assert.Equal(new PedidoProcesso("CMD", "echo olá"), agente.Processo.Ultimo);
+
+        var saidas = final.GetProperty("saidas").EnumerateArray().ToList();
+        Assert.Contains(saidas, s => s.GetProperty("fluxo").GetString() == "SAIDA" && s.GetProperty("texto").GetString() == "olá\r\n");
+        Assert.Contains(saidas, s => s.GetProperty("fluxo").GetString() == "ERRO" && s.GetProperty("texto").GetString() == "aviso\r\n");
+    }
+
+    [Fact]
+    public async Task Trava_local_desligada_no_agente_recusa_mesmo_se_o_servidor_mandar()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api, terminal: true);
+        await EsperarTerminalAsync(agente, liberado: true);
+        var tecnico = await TecnicoComTerminalAsync();
+
+        // O administrador da máquina bloqueia; o servidor ainda não soube (próximo heartbeat).
+        agente.Configuracao.Atual = agente.Configuracao.Atual with { TerminalRemoto = false };
+
+        var criado = await (await tecnico.PostAsJsonAsync($"/api/dispositivos/{agente.Runtime.DispositivoId}/comandos",
+            new { shell = "POWERSHELL", comando = "Get-Date", motivo = "Teste de contrato" })).EsperarAsync(HttpStatusCode.Accepted);
+
+        var final = await EsperarFimAsync(tecnico, agente, criado.GetProperty("id").GetGuid());
+        Assert.Equal("RECUSADO", final.GetProperty("comando").GetProperty("status").GetString());
+        Assert.Null(agente.Processo.Ultimo);
+    }
+
+    [Fact]
+    public async Task Mudanca_da_trava_local_chega_ao_painel_no_heartbeat()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api, heartbeatSegundos: 1);
+        await EsperarTerminalAsync(agente, liberado: false);
+
+        agente.Configuracao.Atual = agente.Configuracao.Atual with { TerminalRemoto = true };
+
+        await EsperarTerminalAsync(agente, liberado: true);
+    }
+
+    [Fact]
+    public async Task Cancelamento_pelo_tecnico_encerra_o_processo_no_agente_real()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api, terminal: true);
+        agente.Processo.Demorado = true;
+        await EsperarTerminalAsync(agente, liberado: true);
+        var tecnico = await TecnicoComTerminalAsync();
+        var rota = $"/api/dispositivos/{agente.Runtime.DispositivoId}/comandos";
+        var criado = await (await tecnico.PostAsJsonAsync(rota,
+            new { shell = "CMD", comando = "ping -t 127.0.0.1", motivo = "Teste de contrato" })).EsperarAsync(HttpStatusCode.Accepted);
+        var comandoId = criado.GetProperty("id").GetGuid();
+        await Esperar.AteAsync(async () => (await ObterComandoAsync(tecnico, agente, comandoId))
+            .GetProperty("comando").GetProperty("status").GetString() == "EXECUTANDO", segundos: 15);
+
+        await (await tecnico.PostAsync($"{rota}/{comandoId}/cancelamento", null)).EsperarAsync(HttpStatusCode.Accepted);
+
+        var final = await EsperarFimAsync(tecnico, agente, comandoId);
+        Assert.Equal("CANCELADO", final.GetProperty("comando").GetProperty("status").GetString());
+        Assert.Contains(final.GetProperty("saidas").EnumerateArray(), s => s.GetProperty("texto").GetString() == "olá\r\n");
+    }
+
+    private static Task EsperarTerminalAsync(AgenteEmExecucao agente, bool liberado) =>
+        Esperar.AteAsync(async () =>
+            agente.Runtime.DispositivoId is not null
+            && agente.Runtime.Situacao == SituacaoAgente.Conectado
+            && (await agente.ObterComoEquipeAsync()).GetProperty("terminalRemotoHabilitado").GetBoolean() == liberado,
+            segundos: 15);
+
+    private async Task<HttpClient> TecnicoComTerminalAsync()
+    {
+        var (id, email) = await api.CriarUsuarioAsync("TECNICO");
+        var admin = await api.ClienteComoAsync(ApiFactory.Admin);
+        await (await admin.PutAsJsonAsync($"/api/usuarios/{id}/terminal-remoto", new { permitido = true })).EsperarAsync(HttpStatusCode.OK);
+        return await api.ClienteComoAsync(email);
+    }
+
+    private static async Task<JsonElement> ObterComandoAsync(HttpClient cliente, AgenteEmExecucao agente, Guid comandoId) =>
+        await (await cliente.GetAsync($"/api/dispositivos/{agente.Runtime.DispositivoId}/comandos/{comandoId}")).EsperarAsync(HttpStatusCode.OK);
+
+    private static async Task<JsonElement> EsperarFimAsync(HttpClient cliente, AgenteEmExecucao agente, Guid comandoId)
+    {
+        JsonElement final = default;
+        await Esperar.AteAsync(async () =>
+        {
+            final = await ObterComandoAsync(cliente, agente, comandoId);
+            return final.GetProperty("comando").GetProperty("status").GetString() is not ("PENDENTE" or "EXECUTANDO");
+        }, segundos: 15);
+        return final;
+    }
+
     [Fact]
     public async Task Token_de_instalacao_invalido_deixa_o_agente_aguardando_configuracao()
     {
@@ -159,10 +260,10 @@ public class AgenteRealTests(ApiFactory api)
         private readonly List<SituacaoAgente> _historico = [];
         private Task _execucao = Task.CompletedTask;
 
-        private AgenteEmExecucao(ApiFactory api, string token, int heartbeatSegundos, double intervaloInventarioHoras)
+        private AgenteEmExecucao(ApiFactory api, string token, int heartbeatSegundos, double intervaloInventarioHoras, bool terminal)
         {
             _api = api;
-            Configuracao = new ConfiguracaoFixa(new ConfiguracaoAgente("http://localhost/", token));
+            Configuracao = new ConfiguracaoFixa(new ConfiguracaoAgente("http://localhost/", token, terminal));
             Runtime = new AgenteRuntime(
                 new OpcoesAgente
                 {
@@ -172,7 +273,8 @@ public class AgenteRealTests(ApiFactory api)
                     AtrasoInicialReconexaoSegundos = 0.1,
                     AtrasoMaximoReconexaoSegundos = 0.5
                 },
-                Configuracao, Estado, new ProvedorChaveMemoria(), new SistemaFixo(), Coletor, Logs,
+                Configuracao, Estado, new ProvedorChaveMemoria(), new SistemaFixo(), Coletor,
+                new TerminalRemoto(Configuracao, Processo, TimeProvider.System, NullLogger<TerminalRemoto>.Instance), Logs,
                 new TransporteTestServer(api), TimeProvider.System, NullLogger<AgenteRuntime>.Instance);
             Runtime.SituacaoAlterada += s => { lock (_historico) { _historico.Add(s); } };
         }
@@ -182,11 +284,13 @@ public class AgenteRealTests(ApiFactory api)
         public EstadoMemoria Estado { get; } = new();
         public FilaLogsRemotos Logs { get; } = new();
         public ColetorFixo Coletor { get; } = new();
+        public ProcessoFalso Processo { get; } = new();
 
         public static async Task<AgenteEmExecucao> IniciarAsync(
-            ApiFactory api, string? token = null, int heartbeatSegundos = 30, double intervaloInventarioHoras = 6)
+            ApiFactory api, string? token = null, int heartbeatSegundos = 30, double intervaloInventarioHoras = 6, bool terminal = false)
         {
-            var agente = new AgenteEmExecucao(api, token ?? await AgenteDeTeste.CriarTokenRegistroAsync(api), heartbeatSegundos, intervaloInventarioHoras);
+            var agente = new AgenteEmExecucao(api, token ?? await AgenteDeTeste.CriarTokenRegistroAsync(api), heartbeatSegundos,
+                intervaloInventarioHoras, terminal);
             agente._execucao = agente.Runtime.ExecutarAsync(agente._cancelamento.Token);
             return agente;
         }
@@ -276,7 +380,7 @@ public class AgenteRealTests(ApiFactory api)
 
     private sealed class ConfiguracaoFixa(ConfiguracaoAgente inicial) : IFonteConfiguracao
     {
-        public ConfiguracaoAgente Atual { get; private set; } = inicial;
+        public ConfiguracaoAgente Atual { get; set; } = inicial;
 
         public ConfiguracaoAgente Ler() => Atual;
 
@@ -316,6 +420,37 @@ public class AgenteRealTests(ApiFactory api)
                 [new VolumeInventario("C:", "Windows", "NTFS", 476L << 30, 120L << 30)],
                 [new RedeInventario("Wi-Fi", "Intel(R) Wi-Fi 6 AX200", "AA-BB-CC-00-11-22", ["192.168.1.20"], [], ["192.168.1.1"], 866)],
                 [new SoftwareInventario(Programa, "1.96.0", "Microsoft Corporation", new DateOnly(2026, 11, 3), "Usuário", null)]);
+        }
+    }
+
+    /// <summary>
+    /// Processo falso (o executor real usa Job Objects do Windows; estes testes também rodam no Linux do CI).
+    /// Escreve "olá" e termina com código 0, ou fica rodando até ser cancelado se <see cref="Demorado"/>.
+    /// </summary>
+    private sealed class ProcessoFalso : IExecutorProcessos
+    {
+        public volatile bool Demorado;
+        public PedidoProcesso? Ultimo;
+
+        public async Task<int?> ExecutarAsync(PedidoProcesso pedido, Action<FluxoProcesso, string> aoReceber, CancellationToken cancelamento)
+        {
+            Ultimo = pedido;
+            aoReceber(FluxoProcesso.Saida, "olá\r\n");
+            if (!Demorado)
+            {
+                aoReceber(FluxoProcesso.Erro, "aviso\r\n");
+                return 0;
+            }
+
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancelamento);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+
+            return null;
         }
     }
 

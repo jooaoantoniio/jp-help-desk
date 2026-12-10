@@ -42,6 +42,12 @@ public class Dispositivo
 
     public DateTimeOffset? RevogadoEm { get; set; }
 
+    /// <summary>
+    /// Terminal remoto liberado na própria máquina (instalador TERMINAL_REMOTO=1), informado pelo agente a cada
+    /// conexão. Só leitura para o servidor: quem libera é o administrador local; o agente recusa comandos sem isso.
+    /// </summary>
+    public bool TerminalRemotoHabilitado { get; set; }
+
     public int? TokenRegistroId { get; set; }
     public TokenRegistroAgente? TokenRegistro { get; set; }
 }

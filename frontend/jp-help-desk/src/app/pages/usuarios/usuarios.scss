@@ -15,5 +15,22 @@
 // Mantém os botões alinhados na coluna quando a linha não tem a segunda ação.
 .acao-vazia {
   display: inline-block;
-  width: 48px;
+  width: 40px; // mesma largura do mat-icon-button
+}
+
+// Selo de quem pode usar o terminal remoto: mesmo tom de alerta da prioridade alta.
+.terminal-permitido {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  margin-top: 4px;
+  background: var(--jp-prioridade-alta-bg);
+  color: var(--jp-prioridade-alta-fg);
+
+  mat-icon {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+  }
 }

@@ -10,7 +10,8 @@ public record IdentificacaoAgente(
     string VersaoSistema,
     string TipoInstalacao,
     string Arquitetura,
-    string VersaoAgente);
+    string VersaoAgente,
+    bool TerminalRemoto = false);
 
 public record RegistroAgenteRequest(
     string TokenRegistro,

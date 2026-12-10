@@ -62,6 +62,13 @@ public class UsuarioService(
         usuario.Nome = request.Nome.Trim();
         usuario.Email = email;
         usuario.Perfil = novoPerfil;
+
+        // Perfil USUARIO não usa o terminal remoto: a permissão não fica "guardada" para uma promoção futura.
+        if (novoPerfil == PerfilUsuario.Usuario)
+        {
+            usuario.TerminalRemoto = false;
+        }
+
         usuario.AtualizadoEm = timeProvider.GetUtcNow();
 
         await repository.SalvarAlteracoesAsync(cancellationToken);

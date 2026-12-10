@@ -73,6 +73,9 @@ builder.Services.AddScoped<IAgenteService, AgenteService>();
 builder.Services.AddScoped<IDispositivoService, DispositivoService>();
 builder.Services.AddScoped<IInventarioRepository, InventarioRepository>();
 builder.Services.AddScoped<IInventarioService, InventarioService>();
+builder.Services.AddScoped<IComandoRepository, ComandoRepository>();
+builder.Services.AddScoped<IPermissaoTerminalService, PermissaoTerminalService>();
+builder.Services.AddScoped<IComandoRemotoService, ComandoRemotoService>();
 builder.Services.AddSignalR(options =>
     {
         // O agente envia ping a cada 15 s; sem nenhuma mensagem em 30 s a conexão é dada como caída
@@ -151,10 +154,12 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-app.UseRateLimiter();
-
 // Autenticação (quem é você?) sempre antes da autorização (o que você pode fazer?).
 app.UseAuthentication();
+
+// Depois da autenticação: o limite de comandos do terminal é por usuário (os demais são por IP).
+app.UseRateLimiter();
+
 app.UseAuthorization();
 
 app.MapControllers();

@@ -32,4 +32,9 @@ public static class AcoesAuditoria
     public const string DispositivoRevogado = "DISPOSITIVO_REVOGADO";
     public const string AutenticacaoAgenteRecusada = "AUTENTICACAO_AGENTE_RECUSADA";
     public const string InventarioSolicitado = "INVENTARIO_SOLICITADO";
+    public const string ComandoSolicitado = "COMANDO_SOLICITADO";
+    public const string ComandoCancelado = "COMANDO_CANCELADO";
+    public const string ComandoNegado = "COMANDO_NEGADO";
+    public const string PermissaoTerminalConcedida = "PERMISSAO_TERMINAL_CONCEDIDA";
+    public const string PermissaoTerminalRevogada = "PERMISSAO_TERMINAL_REVOGADA";
 }

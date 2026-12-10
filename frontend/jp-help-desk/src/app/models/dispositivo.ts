@@ -19,6 +19,8 @@ export interface Dispositivo {
   ativo: boolean;
   revogadoEm: string | null;
   impressaoDigitalChave: string;
+  /** Terminal remoto liberado na própria máquina (trava local do agente; o servidor não altera). */
+  terminalRemotoHabilitado: boolean;
 }
 
 export interface DispositivoFiltro extends Paginacao {
@@ -87,6 +89,11 @@ export const ACAO_AUDITORIA_LABEL: Record<string, string> = {
   DISPOSITIVO_REVOGADO: 'Computador revogado',
   AUTENTICACAO_AGENTE_RECUSADA: 'Autenticação do agente recusada',
   INVENTARIO_SOLICITADO: 'Inventário solicitado',
+  COMANDO_SOLICITADO: 'Comando executado (terminal remoto)',
+  COMANDO_CANCELADO: 'Comando cancelado',
+  COMANDO_NEGADO: 'Comando negado (sem permissão)',
+  PERMISSAO_TERMINAL_CONCEDIDA: 'Permissão de terminal concedida',
+  PERMISSAO_TERMINAL_REVOGADA: 'Permissão de terminal retirada',
 };
 
 /** Situação do token para exibição. */

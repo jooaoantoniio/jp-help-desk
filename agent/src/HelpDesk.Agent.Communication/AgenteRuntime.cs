@@ -59,6 +59,7 @@ public sealed class AgenteRuntime(
     IProvedorChave provedorChave,
     IInformacoesSistema sistema,
     IColetorInventario coletorInventario,
+    TerminalRemoto terminal,
     FilaLogsRemotos filaLogs,
     ITransporteAgente transporte,
     TimeProvider tempo,
@@ -77,6 +78,12 @@ public sealed class AgenteRuntime(
     private string? _resumoInventarioEnviado;
     private int _inventarioSolicitado;
     private int _inventariosEnviados;
+
+    /// <summary>Vida da conexão atual: cancelada quando ela cai, encerra o comando do terminal em andamento.</summary>
+    private CancellationTokenSource? _vidaConexao;
+
+    /// <summary>Último estado da trava do terminal informado ao servidor (reenvia a identificação se mudar).</summary>
+    private bool _terminalInformado;
 
     public SituacaoAgente Situacao { get; private set; } = SituacaoAgente.Iniciando;
     public Guid? DispositivoId { get; private set; }
@@ -255,6 +262,12 @@ public sealed class AgenteRuntime(
             Interlocked.Exchange(ref _inventarioSolicitado, 1);
         });
 
+        // Terminal remoto (Fase 3): o TerminalRemoto decide (trava local, limites) e executa em segundo plano.
+        var canal = new CanalComandosHub(conexao);
+        conexao.On<ComandoRemotoAgente>(ProtocoloAgente.MensagensServidor.ExecutarComando, comando =>
+            terminal.Receber(comando, canal, Volatile.Read(ref _vidaConexao)?.Token ?? new CancellationToken(canceled: true)));
+        conexao.On<Guid>(ProtocoloAgente.MensagensServidor.CancelarComando, terminal.Cancelar);
+
         var falhasSeguidas = 0;
         while (true)
         {
@@ -265,6 +278,7 @@ public sealed class AgenteRuntime(
             {
                 Mudar(SituacaoAgente.Conectando);
                 fechamento = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                Volatile.Write(ref _vidaConexao, CancellationTokenSource.CreateLinkedTokenSource(ct));
                 await conexao.StartAsync(ct);
 
                 conectadoEm = tempo.GetUtcNow();
@@ -272,7 +286,7 @@ public sealed class AgenteRuntime(
                 Mudar(SituacaoAgente.Conectado);
                 logger.LogInformation("Canal WSS conectado ({Servidor}).", servidor.Host);
 
-                await InvocarAsync(conexao, ProtocoloAgente.MetodosHub.AtualizarIdentificacao, sistema.Obter(), ct);
+                await InformarIdentificacaoAsync(conexao, ct);
                 var motivo = await LoopConectadoAsync(conexao, fechamento.Task, api, tokens, ct);
 
                 logger.LogWarning("Conexão com o servidor perdida: {Motivo}.", motivo?.Message ?? "encerrada pelo servidor");
@@ -293,6 +307,9 @@ public sealed class AgenteRuntime(
             }
             finally
             {
+                // Sem canal, nenhum comando continua rodando (o servidor marca como interrompido).
+                await EncerrarVidaConexaoAsync();
+
                 if (conexao.State != HubConnectionState.Disconnected)
                 {
                     await conexao.StopAsync(CancellationToken.None);
@@ -334,6 +351,12 @@ public sealed class AgenteRuntime(
             {
                 await InvocarAsync<DateTimeOffset>(conexao, ProtocoloAgente.MetodosHub.Heartbeat, ct);
                 proximoHeartbeat = tempo.GetUtcNow() + intervaloHeartbeat;
+
+                // Trava do terminal alterada na máquina ("terminal-remoto habilitar/desabilitar"): o painel acompanha.
+                if (terminal.Liberado() != _terminalInformado)
+                {
+                    await InformarIdentificacaoAsync(conexao, ct);
+                }
             }
 
             await EnviarLogsAsync(conexao, ct);
@@ -402,6 +425,31 @@ public sealed class AgenteRuntime(
             await InvocarAsync(conexao, ProtocoloAgente.MetodosHub.EnviarLogs, _lotePendente, ct);
             _lotePendente = []; // só descarta depois de o servidor confirmar
         }
+    }
+
+    private async Task InformarIdentificacaoAsync(HubConnection conexao, CancellationToken ct)
+    {
+        var liberado = terminal.Liberado();
+        await InvocarAsync(conexao, ProtocoloAgente.MetodosHub.AtualizarIdentificacao, sistema.Obter() with { TerminalRemoto = liberado }, ct);
+        if (liberado != _terminalInformado || ConexoesEstabelecidas == 1)
+        {
+            logger.LogInformation("Terminal remoto {Estado} neste computador.", liberado ? "liberado" : "não liberado");
+        }
+
+        _terminalInformado = liberado;
+    }
+
+    private async Task EncerrarVidaConexaoAsync()
+    {
+        var vida = Interlocked.Exchange(ref _vidaConexao, null);
+        if (vida is null)
+        {
+            return;
+        }
+
+        await vida.CancelAsync();
+        await terminal.AguardarAsync();
+        vida.Dispose();
     }
 
     private async Task FicarRevogadoAsync(CancellationToken ct)
@@ -482,4 +530,35 @@ internal sealed class ProvedorTokenAcesso(ClienteApiAgente api, Guid dispositivo
     }
 
     public void Invalidar() => _token = null;
+}
+
+/// <summary>Chamadas do terminal ao servidor pelos métodos do hub (com o mesmo limite de 15 s das demais).</summary>
+internal sealed class CanalComandosHub(HubConnection conexao) : ICanalComandos
+{
+    private static readonly TimeSpan Limite = TimeSpan.FromSeconds(15);
+
+    public async Task<bool> IniciarAsync(Guid comandoId, CancellationToken ct)
+    {
+        using var limite = Limitar(ct);
+        return await conexao.InvokeAsync<bool>(ProtocoloAgente.MetodosHub.IniciarComando, comandoId, limite.Token);
+    }
+
+    public async Task EnviarSaidaAsync(SaidaComandoAgente saida, CancellationToken ct)
+    {
+        using var limite = Limitar(ct);
+        await conexao.InvokeAsync(ProtocoloAgente.MetodosHub.EnviarSaidaComando, saida, limite.Token);
+    }
+
+    public async Task FinalizarAsync(FinalizacaoComandoAgente finalizacao, CancellationToken ct)
+    {
+        using var limite = Limitar(ct);
+        await conexao.InvokeAsync(ProtocoloAgente.MetodosHub.FinalizarComando, finalizacao, limite.Token);
+    }
+
+    private static CancellationTokenSource Limitar(CancellationToken ct)
+    {
+        var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limite.CancelAfter(Limite);
+        return limite;
+    }
 }

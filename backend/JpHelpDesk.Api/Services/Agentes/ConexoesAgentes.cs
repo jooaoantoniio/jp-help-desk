@@ -11,7 +11,8 @@ namespace JpHelpDesk.Api.Services.Agentes;
 /// </remarks>
 public class ConexoesAgentes
 {
-    private readonly Dictionary<Guid, Dictionary<string, Action>> _conexoes = [];
+    private readonly Dictionary<Guid, Dictionary<string, (Action Abortar, long Ordem)>> _conexoes = [];
+    private long _ordem;
     private readonly Lock _trava = new();
 
     /// <param name="dispositivoId">Dispositivo autenticado.</param>
@@ -26,7 +27,7 @@ public class ConexoesAgentes
                 _conexoes[dispositivoId] = doDispositivo = [];
             }
 
-            doDispositivo[conexaoId] = abortar;
+            doDispositivo[conexaoId] = (abortar, ++_ordem);
         }
     }
 
@@ -60,6 +61,29 @@ public class ConexoesAgentes
         }
     }
 
+    /// <summary>
+    /// Conexão mais recente do dispositivo (a que recebe comandos do terminal). Durante uma reconexão pode haver
+    /// duas por instantes; a antiga está caindo.
+    /// </summary>
+    public string? UltimaConexao(Guid dispositivoId)
+    {
+        lock (_trava)
+        {
+            return _conexoes.TryGetValue(dispositivoId, out var doDispositivo) && doDispositivo.Count > 0
+                ? doDispositivo.MaxBy(c => c.Value.Ordem).Key
+                : null;
+        }
+    }
+
+    /// <summary>A conexão continua aberta?</summary>
+    public bool EstaConectada(Guid dispositivoId, string conexaoId)
+    {
+        lock (_trava)
+        {
+            return _conexoes.TryGetValue(dispositivoId, out var doDispositivo) && doDispositivo.ContainsKey(conexaoId);
+        }
+    }
+
     public IReadOnlyCollection<Guid> Online()
     {
         lock (_trava)
@@ -79,7 +103,7 @@ public class ConexoesAgentes
                 return 0;
             }
 
-            abortar = [.. doDispositivo.Values];
+            abortar = [.. doDispositivo.Values.Select(c => c.Abortar)];
         }
 
         // Fora da trava: abortar dispara OnDisconnectedAsync, que chama Desconectar (e pegaria a trava).

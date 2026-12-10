@@ -35,6 +35,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\HelpDesk.Agent.Communication\HelpDesk.Agent.Communication.csproj" />
+    <ProjectReference Include="..\HelpDesk.Agent.Diagnostics\HelpDesk.Agent.Diagnostics.csproj" />
     <ProjectReference Include="..\HelpDesk.Agent.Inventory\HelpDesk.Agent.Inventory.csproj" />
   </ItemGroup>
 

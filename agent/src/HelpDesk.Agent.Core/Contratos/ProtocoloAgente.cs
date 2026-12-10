@@ -20,16 +20,26 @@ public static class ProtocoloAgente
         public const string Heartbeat = "Heartbeat";
         public const string AtualizarIdentificacao = "AtualizarIdentificacao";
         public const string EnviarLogs = "EnviarLogs";
+        public const string IniciarComando = "IniciarComando";
+        public const string EnviarSaidaComando = "EnviarSaidaComando";
+        public const string FinalizarComando = "FinalizarComando";
     }
 
     /// <summary>
-    /// Mensagens do servidor para o agente. Lista fechada: o agente só reage a estes nomes, sem parâmetros
-    /// que virem comandos (nada de execução arbitrária).
+    /// Mensagens do servidor para o agente. Lista fechada: o agente só reage a estes nomes. A única que executa
+    /// algo é <see cref="ExecutarComando"/> (terminal remoto), e só se o administrador da máquina liberou
+    /// (agent.json "terminalRemoto": true) — ADR-014.
     /// </summary>
     public static class MensagensServidor
     {
         /// <summary>O técnico pediu um inventário novo agora.</summary>
         public const string SolicitarInventario = "SolicitarInventario";
+
+        /// <summary>Terminal remoto: executar um comando avulso (<see cref="ComandoRemotoAgente"/>).</summary>
+        public const string ExecutarComando = "ExecutarComando";
+
+        /// <summary>Terminal remoto: encerrar o comando em execução (argumento: ID do comando).</summary>
+        public const string CancelarComando = "CancelarComando";
     }
 
     /// <summary>Máximo de registros de log por chamada aceito pelo hub.</summary>

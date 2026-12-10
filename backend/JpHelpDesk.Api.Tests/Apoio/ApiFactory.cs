@@ -53,6 +53,8 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Seed:SenhaUsuariosTeste", SenhaTeste);
         builder.UseSetting("Seed:ChamadosDemonstracao", "false");
         builder.UseSetting("Seguranca:TentativasLoginPorMinuto", TentativasLoginPorMinuto.ToString());
+        // Endpoints anônimos dos agentes (registro/desafio/autenticação): limite por IP, e aqui tudo vem do mesmo "IP".
+        builder.UseSetting("Seguranca:RequisicoesAgentePorMinuto", "10000");
         builder.ConfigureLogging(logging => logging.SetMinimumLevel(LogLevel.Warning));
     }
 

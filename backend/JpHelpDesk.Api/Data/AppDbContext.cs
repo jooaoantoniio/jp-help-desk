@@ -18,6 +18,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<LogAgente> LogsAgente => Set<LogAgente>();
     public DbSet<EventoAuditoria> EventosAuditoria => Set<EventoAuditoria>();
     public DbSet<InventarioDispositivo> InventariosDispositivo => Set<InventarioDispositivo>();
+    public DbSet<ComandoRemoto> ComandosRemotos => Set<ComandoRemoto>();
+    public DbSet<SaidaComando> SaidasComando => Set<SaidaComando>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -36,5 +38,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             .HaveConversion<UpperSnakeCaseEnumConverter<PrioridadeChamado>>().HaveMaxLength(20);
         configurationBuilder.Properties<TipoHistorico>()
             .HaveConversion<UpperSnakeCaseEnumConverter<TipoHistorico>>().HaveMaxLength(30);
+        configurationBuilder.Properties<ShellComando>()
+            .HaveConversion<UpperSnakeCaseEnumConverter<ShellComando>>().HaveMaxLength(20);
+        configurationBuilder.Properties<StatusComando>()
+            .HaveConversion<UpperSnakeCaseEnumConverter<StatusComando>>().HaveMaxLength(20);
+        configurationBuilder.Properties<FluxoSaida>()
+            .HaveConversion<UpperSnakeCaseEnumConverter<FluxoSaida>>().HaveMaxLength(10);
     }
 }

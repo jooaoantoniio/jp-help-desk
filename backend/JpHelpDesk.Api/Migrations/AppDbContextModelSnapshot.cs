@@ -182,6 +182,94 @@ namespace JpHelpDesk.Api.Migrations
                     b.ToTable("Chamados", (string)null);
                 });
 
+            modelBuilder.Entity("JpHelpDesk.Api.Models.ComandoRemoto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("CanceladoPorId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("CancelamentoSolicitadoEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("CaracteresSaida")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("CodigoSaida")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Comando")
+                        .IsRequired()
+                        .HasMaxLength(8000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ConexaoId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("DispositivoId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("FinalizadoEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("IniciadoEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Ip")
+                        .HasMaxLength(45)
+                        .HasColumnType("nvarchar(45)");
+
+                    b.Property<string>("Mensagem")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("SaidaTruncada")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Shell")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTimeOffset>("SolicitadoEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("TimeoutSegundos")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UsuarioId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CanceladoPorId");
+
+                    b.HasIndex("ConexaoId");
+
+                    b.HasIndex("DispositivoId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ComandosRemotos_DispositivoId_EmAndamento")
+                        .HasFilter("[Status] IN ('PENDENTE', 'EXECUTANDO')");
+
+                    b.HasIndex("UsuarioId");
+
+                    b.HasIndex("DispositivoId", "SolicitadoEm");
+
+                    b.ToTable("ComandosRemotos", (string)null);
+                });
+
             modelBuilder.Entity("JpHelpDesk.Api.Models.Dispositivo", b =>
                 {
                     b.Property<Guid>("Id")
@@ -225,6 +313,9 @@ namespace JpHelpDesk.Api.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<bool>("TerminalRemotoHabilitado")
+                        .HasColumnType("bit");
 
                     b.Property<string>("TipoInstalacao")
                         .IsRequired()
@@ -421,6 +512,38 @@ namespace JpHelpDesk.Api.Migrations
                     b.ToTable("LogsAgente", (string)null);
                 });
 
+            modelBuilder.Entity("JpHelpDesk.Api.Models.SaidaComando", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("ComandoId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Fluxo")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<int>("Sequencia")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Texto")
+                        .IsRequired()
+                        .HasMaxLength(8000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ComandoId", "Sequencia")
+                        .IsUnique();
+
+                    b.ToTable("SaidasComando", (string)null);
+                });
+
             modelBuilder.Entity("JpHelpDesk.Api.Models.TokenRegistroAgente", b =>
                 {
                     b.Property<int>("Id")
@@ -510,6 +633,9 @@ namespace JpHelpDesk.Api.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
+                    b.Property<bool>("TerminalRemoto")
+                        .HasColumnType("bit");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Email")
@@ -542,6 +668,32 @@ namespace JpHelpDesk.Api.Migrations
                     b.Navigation("Solicitante");
 
                     b.Navigation("Tecnico");
+                });
+
+            modelBuilder.Entity("JpHelpDesk.Api.Models.ComandoRemoto", b =>
+                {
+                    b.HasOne("JpHelpDesk.Api.Models.Usuario", "CanceladoPor")
+                        .WithMany()
+                        .HasForeignKey("CanceladoPorId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("JpHelpDesk.Api.Models.Dispositivo", "Dispositivo")
+                        .WithMany()
+                        .HasForeignKey("DispositivoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("JpHelpDesk.Api.Models.Usuario", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CanceladoPor");
+
+                    b.Navigation("Dispositivo");
+
+                    b.Navigation("Usuario");
                 });
 
             modelBuilder.Entity("JpHelpDesk.Api.Models.Dispositivo", b =>
@@ -827,6 +979,15 @@ namespace JpHelpDesk.Api.Migrations
                     b.Navigation("Dispositivo");
                 });
 
+            modelBuilder.Entity("JpHelpDesk.Api.Models.SaidaComando", b =>
+                {
+                    b.HasOne("JpHelpDesk.Api.Models.ComandoRemoto", null)
+                        .WithMany("Saidas")
+                        .HasForeignKey("ComandoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("JpHelpDesk.Api.Models.TokenRegistroAgente", b =>
                 {
                     b.HasOne("JpHelpDesk.Api.Models.Usuario", "CriadoPor")
@@ -846,6 +1007,11 @@ namespace JpHelpDesk.Api.Migrations
             modelBuilder.Entity("JpHelpDesk.Api.Models.Chamado", b =>
                 {
                     b.Navigation("Historicos");
+                });
+
+            modelBuilder.Entity("JpHelpDesk.Api.Models.ComandoRemoto", b =>
+                {
+                    b.Navigation("Saidas");
                 });
 
             modelBuilder.Entity("JpHelpDesk.Api.Models.Usuario", b =>

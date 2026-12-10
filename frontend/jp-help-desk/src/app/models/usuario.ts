@@ -9,6 +9,8 @@ export interface Usuario {
   ativo: boolean;
   criadoEm: string;
   atualizadoEm: string | null;
+  /** Permissão "Terminal remoto" (concedida por ADMIN a ADMIN/TECNICO). */
+  terminalRemoto: boolean;
 }
 
 export interface UsuarioCreateRequest {

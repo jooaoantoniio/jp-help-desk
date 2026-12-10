@@ -7,7 +7,12 @@ namespace HelpDesk.Agent.Core.Configuracao;
 /// </summary>
 /// <param name="ServidorUrl">Endereço do HelpDesk (ex.: https://helpdesk.empresa.com/).</param>
 /// <param name="TokenRegistro">Token de instalação; removido do arquivo assim que o registro é concluído.</param>
-public record ConfiguracaoAgente(string ServidorUrl, string? TokenRegistro);
+/// <param name="TerminalRemoto">
+/// Trava local do terminal remoto (ADR-014): só com true o agente executa comandos pedidos pelo servidor.
+/// Gravado pelo instalador (TERMINAL_REMOTO=1) ou por "JpHelpDesk.Agent.exe terminal-remoto habilitar"; a pasta
+/// só aceita escrita de SYSTEM/Administradores, então o servidor não consegue ligar sozinho.
+/// </param>
+public record ConfiguracaoAgente(string ServidorUrl, string? TokenRegistro, bool TerminalRemoto = false);
 
 /// <summary>Opções de execução (appsettings.json do serviço). Os padrões valem para produção.</summary>
 public class OpcoesAgente

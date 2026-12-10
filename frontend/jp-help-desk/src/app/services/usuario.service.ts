@@ -43,4 +43,9 @@ export class UsuarioService {
   ativar(id: number): Observable<void> {
     return this.http.patch<void>(`${this.url}/${id}/ativar`, null);
   }
+
+  /** Concede ou retira a permissão "Terminal remoto" (só ADMIN; auditado pela API). */
+  alterarTerminalRemoto(id: number, permitido: boolean): Observable<Usuario> {
+    return this.http.put<Usuario>(`${this.url}/${id}/terminal-remoto`, { permitido });
+  }
 }

@@ -139,6 +139,51 @@ export class Usuarios {
     this.usuarioService.ativar(usuario.id).subscribe(this.aposAlterar(`Usuário "${usuario.nome}" reativado.`));
   }
 
+  /** Só ADMIN e TÉCNICO podem receber a permissão de terminal remoto (o backend recusa USUARIO). */
+  protected podeTerTerminal(usuario: Usuario): boolean {
+    return usuario.perfil !== 'USUARIO';
+  }
+
+  /** Revoga direto; conceder pede confirmação, porque libera execução de comandos como SYSTEM. */
+  protected alternarTerminal(usuario: Usuario): void {
+    if (usuario.terminalRemoto) {
+      this.usuarioService
+        .alterarTerminalRemoto(usuario.id, false)
+        .subscribe(this.aposAlterarTerminal(usuario, `Terminal remoto revogado de "${usuario.nome}".`));
+      return;
+    }
+
+    const dados: ConfirmacaoDialogDados = {
+      titulo: 'Permitir terminal remoto',
+      mensagem: `${usuario.nome} poderá executar comandos PowerShell e CMD nos computadores em que o terminal foi liberado na instalação do agente. Os comandos rodam como SYSTEM e ficam registrados na auditoria.`,
+      confirmar: 'Permitir',
+      destrutiva: true,
+    };
+
+    this.dialog
+      .open(ConfirmacaoDialog, { data: dados, width: '440px', maxWidth: '95vw' })
+      .afterClosed()
+      .pipe(
+        filter(Boolean),
+        switchMap(() => this.usuarioService.alterarTerminalRemoto(usuario.id, true)),
+      )
+      .subscribe(this.aposAlterarTerminal(usuario, `Terminal remoto permitido para "${usuario.nome}".`));
+  }
+
+  private aposAlterarTerminal(usuario: Usuario, mensagem: string) {
+    const observador = this.aposAlterar(mensagem);
+    return {
+      ...observador,
+      next: () => {
+        observador.next();
+        // Alterou a própria permissão: a aba Terminal dos dispositivos depende dela.
+        if (usuario.id === this.meuId()) {
+          this.auth.recarregarUsuario().subscribe();
+        }
+      },
+    };
+  }
+
   private aposAlterar(mensagem: string) {
     return {
       next: () => {

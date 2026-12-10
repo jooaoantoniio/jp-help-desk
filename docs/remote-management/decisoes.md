@@ -174,3 +174,95 @@ modelo, número de série e programas instalados, sem pesar na máquina gerencia
 
 **Validação (agente instalado como serviço, HTTPS real):** 0 falhas — dados conferidos com WMI/SO desta máquina; pedido
 do técnico trouxe dados novos em ~1–2 s; corpo normal → 204, corpo de 3 MB → 413 no Kestrel real.
+
+## ADR-014 — Terminal remoto (Fase 3) (2026-12-10)
+
+**Contexto:** o técnico precisa rodar PowerShell e CMD no computador gerenciado por um canal autenticado, com
+autorização específica, registro de técnico, dispositivo, comando, horário, resultado e status, e com timeout e
+cancelamento. A regra do módulo proíbe execução irrestrita e mecanismos ocultos de acesso.
+
+**Decisões (aprovadas pelo João em 2026-12-10):**
+- **Duas chaves, independentes:**
+  - **Permissão por pessoa:** "Terminal remoto" (`Usuarios.TerminalRemoto`). É concedida só pelo ADMIN
+    (`PUT /api/usuarios/{id}/terminal-remoto`), vem desligada e vale também para administradores. Só ADMIN e TÉCNICO
+    podem recebê-la. Conceder e revogar ficam na auditoria (`PERMISSAO_TERMINAL_CONCEDIDA`/`REVOGADA`). A API relê a
+    permissão no banco a cada comando, então revogar vale na hora. Uma tentativa sem permissão também é auditada
+    (`COMANDO_NEGADO`). O ADMIN sem a permissão vê o histórico, mas não executa.
+  - **Trava local na máquina:** `"terminalRemoto": true` no `agent.json`. É ligada por quem administra o computador,
+    na instalação (`TERMINAL_REMOTO=1` ou a caixa no instalador EXE) ou depois, com
+    `JpHelpDesk.Agent.exe terminal-remoto habilitar|desabilitar|status` (prompt elevado). Vem **desligada**.
+    **O servidor não consegue ligá-la:** o agente lê o arquivo a cada comando e recusa (`RECUSADO`) se estiver
+    desligada, mesmo que o servidor mande. O estado vai ao painel na identificação e no heartbeat
+    (`Dispositivos.TerminalRemotoHabilitado`), e a API já recusa (400) sem incomodar o agente.
+- **Comandos avulsos, não sessão interativa:** cada pedido é um processo novo:
+  - `powershell.exe -NoLogo -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand`;
+  - `cmd.exe /d /s /c "…"`, por caminho completo em System32.
+  
+  A entrada padrão é fechada na hora, então um comando que pede confirmação termina em vez de travar. No CMD o comando
+  tem uma linha só (use `&` para encadear). Não há sessão aberta nem estado entre comandos.
+- **Texto livre, com controles:**
+  - motivo obrigatório (5 a 500 caracteres);
+  - comando de até 8000 caracteres;
+  - timeout de 60 s por padrão, de 5 a 600 s;
+  - saída cortada em 1 Mi caracteres (`SaidaTruncada`);
+  - **um comando por vez por dispositivo**, garantido por um índice único filtrado
+    `[Status] IN ('PENDENTE','EXECUTANDO')`;
+  - 30 pedidos por minuto por pessoa (rate limit `comandos`).
+- **Canal:**
+  - o pedido sai do servidor pelo hub WSS já autenticado (`ExecutarComando`/`CancelarComando`) e é enviado à conexão
+    mais recente do agente;
+  - o agente devolve início, saída e fim pelo mesmo hub (`IniciarComando`, `EnviarSaidaComando`, `FinalizarComando`);
+  - a saída vai em lotes a cada 250 ms, com no máximo 8000 caracteres por trecho (limite de 64 KB por mensagem);
+  - o servidor só aceita mensagens do dispositivo dono do comando, pela conexão que o recebeu, ignora sequências
+    repetidas e aplica o limite de saída de novo;
+  - o painel consulta a saída nova a cada 1 s (`GET …/comandos/{id}?aPartirDe=n`).
+- **Processo isolado num Job Object** com `KILL_ON_JOB_CLOSE`. No timeout, no cancelamento ou na queda do canal, o
+  agente encerra o processo **e tudo que ele abriu** (o teste de aceite confirmou que um `ping` aberto pelo comando
+  também morre).
+- **Estados finais e quem decide:**
+
+  | Situação | Estado | Quem decide |
+  |---|---|---|
+  | Terminou sozinho, com o código de saída | `CONCLUIDO` | agente |
+  | Não conseguiu iniciar o processo | `FALHOU` | agente |
+  | Passou do tempo limite | `TEMPO_ESGOTADO` | agente |
+  | O técnico cancelou | `CANCELADO` | agente |
+  | Trava local desligada ou pedido inválido | `RECUSADO` | agente |
+  | O agente desconectou com o comando em andamento | `INTERROMPIDO` (ou `CANCELADO`, se já havia pedido de cancelamento) | servidor |
+  | Sem resposta até timeout + 2 min | `INTERROMPIDO` | servidor |
+- **Registro em três lugares:**
+  - banco (`ComandosRemotos` + `SaidasComando`: técnico, dispositivo, shell, comando, motivo, timeout, horários,
+    status, código, saída);
+  - auditoria (`COMANDO_SOLICITADO`, `COMANDO_CANCELADO`, `COMANDO_NEGADO`);
+  - na própria máquina: log local e **Event Log** (Application, fonte "JP Help Desk Agent") com o id, o shell e o
+    comando (até 500 caracteres) no início e o status no fim. Assim, quem administra o computador vê o que foi
+    executado sem depender do servidor.
+- **Codificação da saída:** sem console (`CreateNoWindow`), o CMD, o PowerShell 5.1 e as ferramentas nativas
+  (`ipconfig`, `ping`…) escrevem na **code page OEM** (850 no Windows pt-BR). O agente decodifica com `GetOEMCP()`.
+  Forçar UTF-8 (`chcp 65001`, `[Console]::OutputEncoding`) não funciona sem console e embaralhava a saída das
+  ferramentas nativas.
+
+**Limitações conhecidas (aceitas):**
+- **Executa como SYSTEM** (a conta do serviço). É poder total na máquina. Isso é avisado na tela e na confirmação ao
+  conceder a permissão, e é a razão das duas chaves. Rodar na sessão do usuário fica para a Fase 4 (SessionHelper).
+- Caracteres fora da code page OEM saem trocados na saída: por `?` ou pela letra sem acento. Isso vale para emoji
+  e ideogramas e, num Windows en-US (code page 437), também para "ã" e "õ".
+- Comando e saída ficam no banco **em texto puro**. Não digite senhas em comandos. A política de retenção (apagar
+  após N dias) fica para a Fase 5.
+- Entre a criação do processo e a entrada dele no Job Object há uma janela de microssegundos. Um filho criado
+  exatamente nesse intervalo escaparia do encerramento em grupo. Criar o processo suspenso exigiria `CreateProcess`
+  próprio em vez de `Process.Start`, o que não compensa nesta fase.
+- O console mostra a saída em ordem de chegada, sem cores nem interatividade (não é um terminal VT).
+
+**Validação (agente instalado como serviço, HTTPS real):** 36 verificações, 0 falhas.
+- **Permissão e chaves:** sem permissão → 403; concedida → executa como `S-1-5-18` (SYSTEM) em 64 bits.
+- **CMD:** acentos corretos (`ação`, `Endereço IPv4`); código de saída 3 preservado; stderr no fluxo de erro;
+  várias linhas → 400.
+- **Timeout e cancelamento:** timeout de 5 s → `TEMPO_ESGOTADO` em 5,3 s e o processo neto encerrado; segundo comando
+  simultâneo → 409; cancelamento em 0,6 s.
+- **Saída grande:** 2,5 M caracteres → cortada em 1.048.576 (132 trechos).
+- **Trava local:** desligada pelo comando → o painel viu em 16 s e a API recusou (400); religada → voltou.
+- **Registros:** Event Log, log local e auditoria registraram tudo.
+- **Instalação padrão:** sem a opção, a instalação deixa a trava desligada.
+- **Testes de mutação:** desligar a checagem da permissão, a trava no servidor ou a trava no agente faz os testes
+  automatizados falharem.

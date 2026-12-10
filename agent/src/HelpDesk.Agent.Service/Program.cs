@@ -4,6 +4,7 @@ using HelpDesk.Agent.Core.Armazenamento;
 using HelpDesk.Agent.Core.Configuracao;
 using HelpDesk.Agent.Core.Identidade;
 using HelpDesk.Agent.Core.Sistema;
+using HelpDesk.Agent.Diagnostics;
 using HelpDesk.Agent.Inventory;
 using HelpDesk.Agent.Service;
 using HelpDesk.Agent.Service.Instalacao;
@@ -77,6 +78,19 @@ if (args.Length > 0 && args[0] == ComandoConfigurar.ComandoValidar)
     return ComandoConfigurar.Validar(args, opcoes.PermitirHttpLocal, Console.Out);
 }
 
+// ---------- Trava local do terminal remoto: "JpHelpDesk.Agent.exe terminal-remoto habilitar|desabilitar|status" ----------
+
+if (args.Length > 0 && args[0] == ComandoTerminalRemoto.Comando)
+{
+    if (opcoes.ProtegerDiretorioDados && !EhSistemaOuAdministrador())
+    {
+        Console.Error.WriteLine("terminal-remoto exige administrador.");
+        return 1;
+    }
+
+    return ComandoTerminalRemoto.Executar(args, Path.Combine(opcoes.DiretorioDados, ArquivoConfiguracao.NomeArquivo), Console.Out);
+}
+
 // ---------- Pasta de dados protegida (antes de qualquer log em arquivo) ----------
 
 if (opcoes.ProtegerDiretorioDados)
@@ -108,6 +122,10 @@ if (WindowsServiceHelpers.IsWindowsService())
     // Só avisos e erros no Visualizador de Eventos (Aplicativo > "JP Help Desk Agent").
     builder.Logging.AddEventLog(s => { s.SourceName = FonteEventLog; s.LogName = "Application"; });
     builder.Logging.AddFilter<EventLogLoggerProvider>(null, LogLevel.Warning);
+
+    // Terminal remoto: cada comando executado também fica no Visualizador de Eventos — trilha na própria máquina,
+    // independente do servidor.
+    builder.Logging.AddFilter<EventLogLoggerProvider>(typeof(TerminalRemoto).FullName, LogLevel.Information);
 }
 else
 {
@@ -125,6 +143,8 @@ builder.Services.AddSingleton<IRepositorioEstado>(new ArquivoEstado(Path.Combine
 builder.Services.AddSingleton<IProvedorChave>(provedorChave);
 builder.Services.AddSingleton<IInformacoesSistema>(new InformacoesWindows(Versao.Atual));
 builder.Services.AddSingleton<IColetorInventario, ColetorInventarioWindows>();
+builder.Services.AddSingleton<IExecutorProcessos, ExecutorProcessosWindows>();
+builder.Services.AddSingleton<TerminalRemoto>();
 builder.Services.AddSingleton<ITransporteAgente, TransportePadrao>();
 builder.Services.AddSingleton<AgenteRuntime>();
 builder.Services.AddHostedService<AgenteWorker>();

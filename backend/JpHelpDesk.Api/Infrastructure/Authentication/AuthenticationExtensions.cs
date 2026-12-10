@@ -16,6 +16,9 @@ public static class AuthenticationExtensions
     public const string PoliticaLimiteLogin = "login";
     public const string PoliticaLimiteAgente = "agente";
 
+    /// <summary>Execução de comandos do terminal remoto, por usuário.</summary>
+    public const string PoliticaLimiteComandos = "comandos";
+
     /// <summary>Esquema de autenticação dos Windows Agents (JWT com audiência "JpHelpDesk.Agente").</summary>
     public const string EsquemaAgente = "Agente";
 
@@ -128,6 +131,20 @@ public static class AuthenticationExtensions
                     _ => new FixedWindowRateLimiterOptions
                     {
                         PermitLimit = requisicoesAgentePorMinuto,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
+                    }));
+
+            // Terminal remoto: por usuário (o middleware fica depois da autenticação para enxergar quem é).
+            // Freio contra script/automação abusando da conta de um técnico, não contra o uso normal.
+            var comandosPorMinuto = configuration.GetValue("Seguranca:ComandosPorMinuto", 30);
+            options.AddPolicy(PoliticaLimiteComandos, httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    httpContext.User.FindFirstValue(JwtTokenService.Claims.Id)
+                        ?? httpContext.Connection.RemoteIpAddress?.ToString() ?? "desconhecido",
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = comandosPorMinuto,
                         Window = TimeSpan.FromMinutes(1),
                         QueueLimit = 0
                     }));

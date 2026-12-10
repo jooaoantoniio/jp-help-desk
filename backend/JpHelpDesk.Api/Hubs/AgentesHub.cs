@@ -17,6 +17,7 @@ namespace JpHelpDesk.Api.Hubs;
 public class AgentesHub(
     IDispositivoRepository dispositivos,
     ConexoesAgentes conexoes,
+    IComandoRemotoService comandos,
     TimeProvider timeProvider,
     ILogger<AgentesHub> logger) : Hub
 {
@@ -45,6 +46,9 @@ public class AgentesHub(
     {
         var id = DispositivoId();
         conexoes.Desconectar(id, Context.ConnectionId);
+
+        // O agente encerra o comando em andamento quando perde o canal; aqui o registro acompanha.
+        await comandos.InterromperDaConexaoAsync(Context.ConnectionId, CancellationToken.None);
         logger.LogInformation("Agente {DispositivoId} desconectado ({ConexaoId}): {Motivo}",
             id, Context.ConnectionId, exception?.Message ?? "encerramento normal");
         await base.OnDisconnectedAsync(exception);
@@ -110,6 +114,30 @@ public class AgentesHub(
                 RecebidoEm = agora
             }));
         await dispositivos.SalvarAlteracoesAsync(Context.ConnectionAborted);
+    }
+
+    // ---------- Terminal remoto (Fase 3) ----------
+
+    /// <summary>O agente começou a executar. false = não execute (o comando foi cancelado antes de começar).</summary>
+    public async Task<bool> IniciarComando(Guid comandoId)
+    {
+        var id = DispositivoId();
+        await GarantirAtivoAsync(id);
+        return await comandos.IniciarAsync(id, comandoId, Context.ConnectionAborted);
+    }
+
+    /// <summary>Trecho de saída (stdout/stderr) do comando em execução.</summary>
+    public async Task EnviarSaidaComando(SaidaComandoAgente saida)
+    {
+        Validar(saida);
+        await comandos.AdicionarSaidaAsync(DispositivoId(), saida, Context.ConnectionAborted);
+    }
+
+    /// <summary>Fim do comando: status, código de saída e se a saída foi truncada.</summary>
+    public async Task FinalizarComando(FinalizacaoComandoAgente finalizacao)
+    {
+        Validar(finalizacao);
+        await comandos.FinalizarAsync(DispositivoId(), finalizacao, Context.ConnectionAborted);
     }
 
     private async Task GarantirAtivoAsync(Guid id)

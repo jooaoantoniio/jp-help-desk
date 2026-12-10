@@ -12,10 +12,11 @@
   <String Id="InstallServidorLabel" Value="&amp;Endereço do HelpDesk (https://...):" />
   <String Id="InstallTokenLabel" Value="&amp;Token de instalação:" />
   <String Id="InstallDica" Value="Na atualização de um agente já registrado, deixe os dois campos em branco." />
+  <String Id="InstallTerminalRemoto" Value="Liberar o &amp;terminal remoto: técnicos autorizados poderão executar comandos (PowerShell/CMD) neste computador. Desmarcado, mantém como está." />
   <String Id="ConfirmCancelMessage" Value="Deseja mesmo cancelar?" />
   <String Id="ExecuteUpgradeRelatedBundleMessage" Value="Versão anterior" />
   <String Id="HelpHeader" Value="Ajuda da instalação" />
-  <String Id="HelpText" Value="JpHelpDeskAgentSetup.exe [/quiet | /passive] [/uninstall] [/log arquivo.txt]&#xA;   SERVIDOR_URL=https://helpdesk.empresa.com TOKEN_REGISTRO=jpa_...&#xA;&#xA;/quiet - sem interface (implantação em massa, Server Core).&#xA;/passive - só barra de progresso.&#xA;/uninstall - remove o agente, a chave do computador e os dados locais.&#xA;/log - grava o log no arquivo informado (por padrão, em %TEMP%)." />
+  <String Id="HelpText" Value="JpHelpDeskAgentSetup.exe [/quiet | /passive] [/uninstall] [/log arquivo.txt]&#xA;   SERVIDOR_URL=https://helpdesk.empresa.com TOKEN_REGISTRO=jpa_... [TERMINAL_REMOTO=1]&#xA;&#xA;TERMINAL_REMOTO=1 - libera o terminal remoto (sem ele, fica como está; numa instalação nova, bloqueado).&#xA;/quiet - sem interface (implantação em massa, Server Core).&#xA;/passive - só barra de progresso.&#xA;/uninstall - remove o agente, a chave do computador e os dados locais.&#xA;/log - grava o log no arquivo informado (por padrão, em %TEMP%)." />
   <String Id="HelpCloseButton" Value="&amp;Fechar" />
   <String Id="InstallInstallButton" Value="&amp;Instalar" />
   <String Id="InstallCancelButton" Value="&amp;Cancelar" />

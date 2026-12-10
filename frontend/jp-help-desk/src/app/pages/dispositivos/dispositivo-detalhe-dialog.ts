@@ -10,6 +10,7 @@ import { ACAO_AUDITORIA_LABEL, Dispositivo } from '../../models/dispositivo';
 import { DispositivoService } from '../../services/dispositivo.service';
 import { mensagemErro } from '../../services/erro-api';
 import { InventarioDispositivo } from './inventario-dispositivo';
+import { TerminalDispositivo } from './terminal-dispositivo';
 
 export interface DispositivoDetalheDados {
   dispositivo: Dispositivo;
@@ -20,7 +21,16 @@ export interface DispositivoDetalheDados {
 /** Dados completos do computador, inventário, avisos/erros enviados pelo agente e trilha de auditoria. */
 @Component({
   selector: 'app-dispositivo-detalhe-dialog',
-  imports: [DatePipe, MatDialogModule, MatButtonModule, MatIconModule, MatProgressBarModule, MatTabsModule, InventarioDispositivo],
+  imports: [
+    DatePipe,
+    MatDialogModule,
+    MatButtonModule,
+    MatIconModule,
+    MatProgressBarModule,
+    MatTabsModule,
+    InventarioDispositivo,
+    TerminalDispositivo,
+  ],
   template: `
     <h2 mat-dialog-title>{{ d.hostname }}</h2>
     <mat-dialog-content>
@@ -43,6 +53,8 @@ export interface DispositivoDetalheDados {
             <dd>{{ tipoInstalacao() }}</dd>
             <dt>Versão do agente</dt>
             <dd>{{ d.versaoAgente }}</dd>
+            <dt>Terminal remoto</dt>
+            <dd>{{ d.terminalRemotoHabilitado ? 'Liberado neste computador' : 'Bloqueado neste computador' }}</dd>
             <dt>Registrado em</dt>
             <dd>{{ d.registradoEm | date: 'dd/MM/yyyy HH:mm' }}</dd>
             <dt>Identificador</dt>
@@ -54,6 +66,13 @@ export interface DispositivoDetalheDados {
 
         <mat-tab label="Inventário">
           <app-inventario-dispositivo [dispositivo]="d" />
+        </mat-tab>
+
+        <mat-tab label="Terminal">
+          <!-- Conteúdo só ao abrir a aba: não consulta permissão/histórico de quem nem olhou o terminal. -->
+          <ng-template matTabContent>
+            <app-terminal-dispositivo [dispositivo]="d" />
+          </ng-template>
         </mat-tab>
 
         <mat-tab label="Logs do agente">

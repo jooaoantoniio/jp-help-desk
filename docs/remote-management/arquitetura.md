@@ -55,7 +55,8 @@ flowchart LR
 | Audit Logs | Tabela `EventosAuditoria`, `GET /api/dispositivos/auditoria` — `AuditoriaService` |
 | Logs remotos do agente | Tabela `LogsAgente`, hub `EnviarLogs`, `GET /api/dispositivos/{id}/logs` |
 | Device Inventory | `POST /api/agentes/inventario` (agente), `GET /api/dispositivos/{id}/inventario`, `POST …/inventario/solicitacoes` — `InventarioService` (Fase 2) |
-| Remote Commands, Remote Sessions, WebRTC Signaling | Fases 3 a 5 |
+| Remote Commands | `POST/GET /api/dispositivos/{id}/comandos…`, `PUT /api/usuarios/{id}/terminal-remoto`, hub `ExecutarComando`/`CancelarComando` — `ComandoRemotoService`, `PermissaoTerminalService` (Fase 3) |
+| Remote Sessions, WebRTC Signaling | Fases 4 e 5 |
 
 ### Banco de dados (mesmo banco, 4 tabelas novas)
 
@@ -150,6 +151,41 @@ Tabelas `InventariosDispositivo`, `SessoesInventario`, `DiscosInventario`, `Volu
 `SoftwaresInventario` (EF Core *owned types*, exclusão em cascata). Guarda só a coleta mais recente (ADR-013).
 Migration: `20261210001239_RemoteManagementFase2Inventario`.
 
+### Terminal remoto (Fase 3: mais 2 tabelas e 2 colunas)
+
+```mermaid
+erDiagram
+    DISPOSITIVO ||--o{ COMANDO_REMOTO : ""
+    USUARIO ||--o{ COMANDO_REMOTO : "solicitou"
+    COMANDO_REMOTO ||--o{ SAIDA_COMANDO : "trechos em ordem"
+
+    COMANDO_REMOTO {
+        guid Id PK
+        guid DispositivoId FK
+        int UsuarioId FK
+        string Shell "POWERSHELL | CMD"
+        string Comando "até 8000"
+        string Motivo "obrigatório"
+        int TimeoutSegundos "5 a 600"
+        string Status "índice único filtrado: 1 em andamento por dispositivo"
+        int CodigoSaida
+        bool SaidaTruncada
+        string ConexaoId "conexão WSS que recebeu"
+        datetimeoffset SolicitadoEm
+        datetimeoffset FinalizadoEm
+    }
+    SAIDA_COMANDO {
+        long Id PK
+        guid ComandoId FK
+        int Sequencia "única por comando"
+        string Fluxo "SAIDA | ERRO"
+        string Texto "até 8000"
+    }
+```
+
+Colunas novas: `Usuarios.TerminalRemoto` (permissão, concedida pelo ADMIN) e `Dispositivos.TerminalRemotoHabilitado`
+(espelho da trava local informada pelo agente). Migration: `20261210104926_RemoteManagementFase3Terminal` (ADR-014).
+
 ## Fluxos de segurança
 
 ### 1. Registro (uma vez por instalação)
@@ -218,7 +254,47 @@ sequenceDiagram
 
 O inventário vai por REST, não pelo hub, porque passa do limite de 32 KB por mensagem do SignalR.
 
-### 4. Revogação
+### 4. Terminal remoto
+
+```mermaid
+sequenceDiagram
+    actor Tecnico as Técnico
+    participant Web as HelpDesk Web
+    participant API
+    participant Hub as Hub /hubs/agentes
+    participant Agente
+    participant Proc as powershell.exe / cmd.exe<br/>(Job Object)
+
+    Tecnico->>Web: comando + motivo + tempo limite
+    Web->>API: POST /api/dispositivos/{id}/comandos
+    Note over API: relê a permissão no banco, confere trava,<br/>online e "um por vez"; grava PENDENTE e audita
+    API->>Hub: ExecutarComando (conexão mais recente)
+    API-->>Web: 202
+    Hub->>Agente: ExecutarComando
+    Note over Agente: relê agent.json: trava desligada → RECUSADO
+    Agente->>Hub: IniciarComando → EXECUTANDO
+    Agente->>Proc: inicia (stdin fechado)
+    loop a cada 250 ms, trechos de até 8000 caracteres
+        Proc-->>Agente: stdout / stderr (code page OEM)
+        Agente->>Hub: EnviarSaidaComando
+    end
+    loop a cada 1 s
+        Web->>API: GET …/comandos/{cid}?aPartirDe=n
+    end
+    opt Cancelar
+        Web->>API: POST …/comandos/{cid}/cancelamento
+        API->>Hub: CancelarComando
+        Hub->>Agente: CancelarComando
+        Agente->>Proc: encerra o Job (processo e filhos)
+    end
+    Agente->>Hub: FinalizarComando (CONCLUIDO + código / TEMPO_ESGOTADO / CANCELADO / FALHOU)
+    Note over Agente: log local + Event Log (início e fim)
+```
+
+Se o agente cair no meio, o servidor marca `INTERROMPIDO` e o agente mata o processo (o fim da conexão cancela o
+comando). Se não houver resposta até o tempo limite + 2 min, o servidor também marca `INTERROMPIDO`.
+
+### 5. Revogação
 
 O ADMIN revoga o dispositivo → `Ativo = false`, a conexão WSS aberta é **abortada na hora**,
 tokens ainda válidos deixam de ser aceitos (`OnTokenValidated` consulta o banco) e a autenticação
@@ -233,7 +309,7 @@ seguinte responde 403. Tudo vai para a auditoria.
 | `HelpDesk.Agent.Service` | Windows Service (Worker), heartbeat, logs locais (arquivo + Event Log) e remotos | 1 |
 | `HelpDesk.Agent.Installer` | Instalador EXE: copia arquivos, grava configuração, registra o serviço automático | 1 |
 | `HelpDesk.Agent.Inventory` | Coleta de inventário: WMI (`System.Management`), sessões WTS, programas pelo registro, rede, volumes | 2 |
-| `HelpDesk.Agent.Diagnostics` | Terminal remoto controlado (PowerShell/CMD) | 3 |
+| `HelpDesk.Agent.Diagnostics` | Execução do terminal remoto: processo PowerShell/CMD num Job Object (`KILL_ON_JOB_CLOSE`), saída decodificada pela code page OEM. A orquestração (trava local, limites, lotes) fica em `TerminalRemoto`, no Communication | 3 |
 | `HelpDesk.Agent.SessionHelper` | Processo na sessão interativa (captura de tela, entrada); IPC por Named Pipe com ACL | 4 |
 
 Os projetos das fases futuras só serão criados quando houver funcionalidade real para eles

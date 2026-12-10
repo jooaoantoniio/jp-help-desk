@@ -3,7 +3,11 @@
 
   Interativo: pede o endereço do HelpDesk e o token de instalação.
   Silencioso (implantação em massa, Server Core):
-    JpHelpDeskAgentSetup.exe /quiet SERVIDOR_URL=https://helpdesk.empresa.com TOKEN_REGISTRO=jpa_...
+    JpHelpDeskAgentSetup.exe /quiet SERVIDOR_URL=https://helpdesk.empresa.com TOKEN_REGISTRO=jpa_... [TERMINAL_REMOTO=1]
+
+  TERMINAL_REMOTO (caixa na tela): só "1" é repassado ao MSI. Desmarcado/omitido não muda nada — uma atualização
+  pela tela nunca desliga sem querer, e nada liga sem alguém marcar. Para bloquear depois:
+  "JpHelpDesk.Agent.exe terminal-remoto desabilitar" ou o MSI com TERMINAL_REMOTO=0 (ADR-014).
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
@@ -28,11 +32,13 @@
     <!-- Hidden: o valor não é gravado no log do instalador. -->
     <Variable Name="SERVIDOR_URL" bal:Overridable="yes" />
     <Variable Name="TOKEN_REGISTRO" bal:Overridable="yes" Hidden="yes" />
+    <Variable Name="TERMINAL_REMOTO" bal:Overridable="yes" />
 
     <Chain>
       <MsiPackage SourceFile="$(HelpDesk.Agent.Installer.TargetPath)" Vital="yes">
         <MsiProperty Name="SERVIDOR_URL" Value="[SERVIDOR_URL]" />
         <MsiProperty Name="TOKEN_REGISTRO" Value="[TOKEN_REGISTRO]" />
+        <MsiProperty Name="TERMINAL_REMOTO" Value="1" Condition="TERMINAL_REMOTO = 1" />
       </MsiPackage>
     </Chain>
 

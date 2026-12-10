@@ -1,7 +1,9 @@
+using JpHelpDesk.Api.DTOs.Comandos;
 using JpHelpDesk.Api.DTOs.Common;
 using JpHelpDesk.Api.DTOs.Usuarios;
 using JpHelpDesk.Api.Infrastructure.Authentication;
 using JpHelpDesk.Api.Services;
+using JpHelpDesk.Api.Services.Agentes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -15,7 +17,7 @@ namespace JpHelpDesk.Api.Controllers;
 [Authorize(Policy = Politicas.Admin)]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
-public class UsuariosController(IUsuarioService usuarioService) : ControllerBase
+public class UsuariosController(IUsuarioService usuarioService, IPermissaoTerminalService permissaoTerminal) : ControllerBase
 {
     /// <summary>
     /// Lista os usuários com paginação e filtros.
@@ -104,6 +106,28 @@ public class UsuariosController(IUsuarioService usuarioService) : ControllerBase
     {
         await usuarioService.DesativarAsync(id, cancellationToken);
         return NoContent();
+    }
+
+    /// <summary>
+    /// Concede ou retira a permissão "Terminal remoto" (Remote Management) de um ADMIN ou TECNICO. Auditado.
+    /// </summary>
+    /// <param name="id">ID do usuário.</param>
+    /// <param name="request">Se a permissão fica ligada.</param>
+    /// <param name="cancellationToken">Token de cancelamento da requisição.</param>
+    /// <response code="200">Usuário com a permissão atualizada.</response>
+    /// <response code="400">Perfil USUARIO não pode receber a permissão.</response>
+    /// <response code="404">Usuário não encontrado.</response>
+    [HttpPut("{id:int}/terminal-remoto")]
+    [ProducesResponseType<UsuarioResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<UsuarioResponse>> AlterarTerminalRemoto(
+        int id,
+        PermissaoTerminalRequest request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await permissaoTerminal.AlterarAsync(
+            id, request.Permitido!.Value, HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken));
     }
 
     /// <summary>

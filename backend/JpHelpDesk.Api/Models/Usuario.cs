@@ -10,6 +10,13 @@ public class Usuario
     public string SenhaHash { get; set; } = string.Empty;
     public PerfilUsuario Perfil { get; set; }
     public bool Ativo { get; set; } = true;
+
+    /// <summary>
+    /// Permissão "Terminal remoto" (Remote Management, Fase 3): concedida por um ADMIN, individualmente,
+    /// a ADMIN ou TECNICO. Desligada por padrão; o perfil sozinho não libera o terminal.
+    /// </summary>
+    public bool TerminalRemoto { get; set; }
+
     public DateTimeOffset CriadoEm { get; set; }
     public DateTimeOffset? AtualizadoEm { get; set; }
 

@@ -132,6 +132,7 @@ public class AgenteService(
         dispositivo.TipoInstalacao = dados.TipoInstalacao.Trim();
         dispositivo.Arquitetura = dados.Arquitetura.Trim();
         dispositivo.VersaoAgente = dados.VersaoAgente.Trim();
+        dispositivo.TerminalRemotoHabilitado = dados.TerminalRemoto;
     }
 
     /// <summary>SHA-256 (hex) do token de registro: é o que fica gravado no banco.</summary>

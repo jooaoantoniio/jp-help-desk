@@ -1,12 +1,51 @@
 # PROJECT_STATUS — HelpDesk Remote Management
 
-Última atualização: 2026-12-09
+Última atualização: 2026-12-10
 
 Arquitetura: [docs/remote-management/arquitetura.md](docs/remote-management/arquitetura.md) ·
 Decisões: [docs/remote-management/decisoes.md](docs/remote-management/decisoes.md) ·
 Agente: [agent/README.md](agent/README.md)
 
-## Fase atual: 2 — Inventário (**implementada e validada**; aguardando aceite)
+## Fase 3 — Terminal remoto (implementada; **aguardando aceite**)
+
+| # | Item | Status |
+|---|---|---|
+| 1 | PowerShell | **Feito e validado** — `powershell.exe -EncodedCommand`, comandos avulsos, como SYSTEM |
+| 2 | CMD | **Feito e validado** — `cmd.exe /d /s /c`, uma linha; acentos corretos (code page OEM) |
+| 3 | Canal autenticado | **Feito** — pedido pelo hub WSS do agente (JWT de agente); resposta aceita só do dispositivo dono, pela conexão que recebeu |
+| 4 | Autorização específica | **Feito e validado** — permissão "Terminal remoto" por pessoa (ADMIN concede, inclusive para si) **e** trava local na máquina (`TERMINAL_REMOTO=1`, o servidor não liga) |
+| 5 | Registrar técnico, dispositivo, comando, horário, resultado e status | **Feito** — tabelas `ComandosRemotos`/`SaidasComando`, auditoria (`COMANDO_SOLICITADO`/`CANCELADO`/`NEGADO`, permissão concedida/revogada), Event Log e log local na máquina |
+| 6 | Timeout | **Feito e validado** — 60 s padrão, 5 a 600 s; encerra o processo e os filhos (Job Object) |
+| 7 | Cancelamento | **Feito e validado** — botão "Cancelar" na aba Terminal; encerramento em < 1 s |
+| 8 | Tela no HelpDesk Web | **Feito e validado** — aba "Terminal" no detalhe do dispositivo (saída ao vivo, histórico) e permissão na tela Usuários |
+
+Controles: motivo obrigatório, um comando por vez por dispositivo, saída cortada em 1 Mi caracteres, 30 pedidos/min
+por pessoa. Decisões e limitações: ADR-014. Banco: 2 tabelas e 2 colunas novas, migration
+`20261210104926_RemoteManagementFase3Terminal` (só criações). Projeto novo do agente: `HelpDesk.Agent.Diagnostics`.
+
+### Validação da Fase 3
+
+Teste de aceite com o agente **instalado como serviço** (script elevado, HTTPS real): **36 verificações, 0 falhas**.
+- **Permissão:** sem permissão → 403; com permissão → roda como SYSTEM (`S-1-5-18`), 64 bits.
+- **CMD:** acentos corretos (`ação`, `Endereço IPv4`), código de saída 3 preservado, stderr separado, várias
+  linhas → 400.
+- **Timeout e um por vez:** timeout de 5 s → `TEMPO_ESGOTADO` em 5,3 s e o `ping` aberto pelo comando também
+  encerrado; segundo comando simultâneo → 409.
+- **Cancelamento e saída grande:** cancelamento em 0,6 s; saída de 2,5 M caracteres cortada em 1.048.576.
+- **Trava local:** desligada por `terminal-remoto desabilitar` → o painel viu em 16 s e a API recusou; religada →
+  voltou.
+- **Registros:** Event Log, log local e auditoria registraram os comandos.
+- **Instalação padrão:** instalar sem a opção deixa o terminal bloqueado.
+- **Tela no Edge (desktop e celular 390 px):**
+  - saída ao vivo, linha a linha;
+  - "Executar" desabilitado enquanto roda;
+  - cancelamento com "cancelado por";
+  - ADMIN sem a permissão vê o histórico em modo leitura;
+  - tela Usuários com o selo, o botão e a confirmação;
+  - sem erros no console.
+- **Desinstalação:** ao final, sem sobras.
+
+## Fase 2 — Inventário (**aceita** em 2026-12-09; Fase 3 liberada)
 
 | # | Item | Status |
 |---|---|---|
@@ -65,14 +104,17 @@ Teste de aceite com o agente **instalado como serviço** (script elevado, HTTPS 
 
 | Suíte | Total | Situação |
 |---|---|---|
-| Backend (`dotnet test --solution backend/JpHelpDesk.slnx`) | 118 (76 originais + 42 do Remote Management, 8 deles de contrato com o agente real) | todos passando, 8 execuções seguidas |
-| Agente (`dotnet test --solution agent/HelpDesk.Agent.slnx`) | 98 | 97 passando, 1 ignorado localmente (ACL exige administrador; roda no CI) |
-| Frontend (`npx ng test --watch=false`) | 90 (58 originais + 21 da tela Dispositivos + 11 do inventário) | todos passando |
+| Backend (`dotnet test --solution backend/JpHelpDesk.slnx`) | 144 (76 originais + 68 do Remote Management, 12 deles de contrato com o agente real) | todos passando, 5 execuções seguidas |
+| Agente (`dotnet test --solution agent/HelpDesk.Agent.slnx`) | 141 (inclui processos reais de PowerShell/CMD) | 140 passando, 1 ignorado localmente (ACL exige administrador; roda no CI); 5 execuções seguidas |
+| Frontend (`npx ng test --watch=false`) | 106 (58 originais + 21 da tela Dispositivos + 11 do inventário + 16 do terminal) | todos passando |
 
 Testes de mutação: desligar o uso único do desafio, a checagem de revogação, a remoção do token do disco
 ou a reconexão faz testes falharem. No frontend, liberar as ações de administrador para o técnico faz teste falhar.
 Fase 2: desligar a detecção de mudança (hash) faz teste falhar; no frontend, remover a condição de parada da espera
 pelo inventário novo faz 2 testes falharem.
+Fase 3: desligar a checagem da permissão ou a trava no servidor faz 4 testes falharem; ignorar a trava local no agente
+faz 3 falharem (1 do agente e 2 de contrato com o agente real); no frontend, ignorar a permissão ou pedir a saída
+sempre desde o início faz 4 testes falharem.
 
 CI: job `Windows Agent` (windows-latest: build, testes e instalador WiX — EXE e MSI como artefatos).
 
@@ -90,7 +132,7 @@ o token em texto puro no log do MSI (entrega pela tabela Registry) — corrigido
 - O token de instalação consumido sem que o agente consiga gravar o estado (queda de energia exatamente nesse
   instante) exige um token novo — documentado, aceitável.
 - Banco de desenvolvimento local: registros "DESKTOP-VF9B2T8" das validações (os do teste do instalador ficaram revogados);
-  os dispositivos de teste do aceite da Fase 2 foram removidos.
+  os dispositivos de teste dos aceites das Fases 2 e 3 (e os comandos deles) foram removidos.
 - O `TestServer` dos testes de integração não aplica `RequestSizeLimit`: o teste confere o atributo, e o 413 foi
   verificado no Kestrel real.
 - Com a API no perfil `https`, o proxy do `ng serve` precisa apontar para `https://localhost:7258` (o perfil redireciona
@@ -98,6 +140,11 @@ o token em texto puro no log do MSI (entrega pela tabela Registry) — corrigido
 - Se o teste de aceite falhar no meio, o certificado é removido mas o agente fica instalado: rodar a etapa
   `desinstalar` antes de repetir.
 - Inventário guarda só a coleta mais recente; histórico fica para a Fase 5 (ADR-013).
+- Terminal remoto (ADR-014):
+  - comandos e saídas ficam no banco em texto puro, sem retenção automática (fica para a Fase 5);
+  - executa como SYSTEM (rodar na sessão do usuário é da Fase 4);
+  - caracteres fora da code page OEM saem trocados (`?` ou letra sem acento; ex.: "ã" no Windows en-US);
+  - há uma janela de microssegundos entre criar o processo e colocá-lo no Job Object.
 - A primeira tentativa do teste com reinício falhou: no boot, o `JpHelpDesk.Agent.exe` não existia mais (o agente
   tinha rodado e encerrado normalmente; o Defender não detectou nada). A causa provável é uma exclusão agendada para
   o boot deixada por uma rodada anterior do teste de aceite. Não foi comprovada, porque os logs daquela rodada já
@@ -108,8 +155,9 @@ o token em texto puro no log do MSI (entrega pela tabela Registry) — corrigido
 
 ## Próximas etapas
 
-1. Declarar a Fase 2 aceita (responsável do projeto).
+1. ~~Declarar a Fase 2 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-09.
+2. Declarar a Fase 3 aceita (implementada e validada em 2026-12-10). Só depois começa a Fase 4 — Acesso remoto (WebRTC).
 
 ## Próximas fases (cada uma depende do aceite da anterior)
 
-3 Terminal remoto · 4 Acesso remoto (WebRTC) · 5 Recursos RMM
+4 Acesso remoto (WebRTC) · 5 Recursos RMM

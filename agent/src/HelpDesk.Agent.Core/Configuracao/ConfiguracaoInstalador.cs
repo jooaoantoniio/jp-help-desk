@@ -2,8 +2,9 @@ using HelpDesk.Agent.Core.Armazenamento;
 
 namespace HelpDesk.Agent.Core.Configuracao;
 
-/// <summary>Valores informados no instalador (SERVIDOR_URL e TOKEN_REGISTRO).</summary>
-public record DadosInstalador(string? ServidorUrl, string? TokenRegistro);
+/// <summary>Valores informados no instalador (SERVIDOR_URL, TOKEN_REGISTRO e TERMINAL_REMOTO).</summary>
+/// <param name="TerminalRemoto">null = não informado (mantém o valor atual; numa instalação nova, desligado).</param>
+public record DadosInstalador(string? ServidorUrl, string? TokenRegistro, bool? TerminalRemoto = null);
 
 /// <summary>
 /// Grava no agent.json o que o instalador recebeu. Chamado pelo MSI (<c>JpHelpDesk.Agent.exe configurar</c>)
@@ -16,35 +17,54 @@ public static class ConfiguracaoInstalador
     /// Um endereço novo faz o runtime registrar o computador de novo.</para>
     /// <para>O endereço é validado aqui (https obrigatório) para a instalação falhar já, com o motivo,
     /// em vez de deixar um agente instalado que nunca conecta.</para>
+    /// <para>Só TERMINAL_REMOTO (atualização que liga/desliga o terminal) também é aceito, desde que já exista configuração.</para>
     /// </remarks>
     /// <exception cref="ConfiguracaoInvalidaException">Nada informado, endereço ausente ou inseguro.</exception>
     public static void Aplicar(DadosInstalador dados, string caminhoConfiguracao, bool permitirHttpLocal)
     {
         var servidor = Normalizar(dados.ServidorUrl);
         var token = Normalizar(dados.TokenRegistro);
-        if (servidor is null && token is null)
+        if (servidor is null && token is null && dados.TerminalRemoto is null)
         {
             throw new ConfiguracaoInvalidaException("Informe o endereço do servidor e/ou o token de instalação.");
         }
 
-        ConfiguracaoAgente? atual = null;
-        if (File.Exists(caminhoConfiguracao))
-        {
-            try
-            {
-                atual = new ArquivoConfiguracao(caminhoConfiguracao).Ler();
-            }
-            catch (ConfiguracaoInvalidaException)
-            {
-                // Arquivo corrompido: vale o que o instalador recebeu.
-            }
-        }
+        var atual = LerSeExistir(caminhoConfiguracao);
 
         var servidorFinal = servidor ?? atual?.ServidorUrl
             ?? throw new ConfiguracaoInvalidaException("Informe o endereço do servidor (SERVIDOR_URL) junto com o token.");
         ValidadorServidor.Validar(servidorFinal, permitirHttpLocal);
 
-        ArquivoJson.GravarAtomico(caminhoConfiguracao, new ConfiguracaoAgente(servidorFinal, token ?? atual?.TokenRegistro));
+        ArquivoJson.GravarAtomico(caminhoConfiguracao, new ConfiguracaoAgente(
+            servidorFinal,
+            token ?? atual?.TokenRegistro,
+            dados.TerminalRemoto ?? atual?.TerminalRemoto ?? false));
+    }
+
+    /// <summary>Liga/desliga o terminal remoto numa instalação existente (comando <c>terminal-remoto</c>).</summary>
+    /// <exception cref="ConfiguracaoInvalidaException">Agente não configurado.</exception>
+    public static void DefinirTerminalRemoto(string caminhoConfiguracao, bool habilitado)
+    {
+        var atual = LerSeExistir(caminhoConfiguracao)
+            ?? throw new ConfiguracaoInvalidaException($"Agente não configurado ({caminhoConfiguracao}). Instale-o antes.");
+        ArquivoJson.GravarAtomico(caminhoConfiguracao, atual with { TerminalRemoto = habilitado });
+    }
+
+    private static ConfiguracaoAgente? LerSeExistir(string caminhoConfiguracao)
+    {
+        if (!File.Exists(caminhoConfiguracao))
+        {
+            return null;
+        }
+
+        try
+        {
+            return new ArquivoConfiguracao(caminhoConfiguracao).Ler();
+        }
+        catch (ConfiguracaoInvalidaException)
+        {
+            return null; // arquivo corrompido: vale o que o instalador recebeu
+        }
     }
 
     private static string? Normalizar(string? valor) => string.IsNullOrWhiteSpace(valor) ? null : valor.Trim();

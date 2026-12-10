@@ -43,6 +43,12 @@ public class IdentificacaoAgente
     [Required(ErrorMessage = "A versão do agente é obrigatória.")]
     [TamanhoTexto(50, ErrorMessage = "A versão do agente deve ter no máximo 50 caracteres.")]
     public string VersaoAgente { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Terminal remoto liberado na máquina pelo administrador local (instalador TERMINAL_REMOTO=1).
+    /// Agentes da Fase 1/2 não enviam: fica false.
+    /// </summary>
+    public bool TerminalRemoto { get; set; }
 }
 
 /// <summary>

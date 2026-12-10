@@ -11,8 +11,9 @@ Arquitetura e decisões: [docs/remote-management](../docs/remote-management/).
 |---|---|
 | `src/HelpDesk.Agent.Core` | Configuração e validação do servidor, chave CNG não exportável, estado, ACL da pasta de dados, dados do Windows, contratos |
 | `src/HelpDesk.Agent.Inventory` | Coleta de inventário: WMI (`System.Management`), sessões WTS, programas pelas chaves `Uninstall` do registro (nunca `Win32_Product`), rede, volumes |
-| `src/HelpDesk.Agent.Communication` | Cliente HTTPS (registro, desafio-resposta, envio do inventário), `AgenteRuntime` (WSS/SignalR, heartbeat, reconexão, revogação, quando enviar o inventário), logs remotos |
-| `src/HelpDesk.Agent.Service` | Windows Service (`JpHelpDeskAgent`), log em arquivo e Event Log; comandos do instalador (`validar`, `configurar`, `remover-dados`) |
+| `src/HelpDesk.Agent.Diagnostics` | Execução do terminal remoto: PowerShell/CMD num Job Object (encerra o processo e os filhos), saída pela code page OEM |
+| `src/HelpDesk.Agent.Communication` | Cliente HTTPS (registro, desafio-resposta, envio do inventário), `AgenteRuntime` (WSS/SignalR, heartbeat, reconexão, revogação, quando enviar o inventário), logs remotos, `TerminalRemoto` (trava local, limites, saída em lotes) |
+| `src/HelpDesk.Agent.Service` | Windows Service (`JpHelpDeskAgent`), log em arquivo e Event Log; comandos do instalador (`validar`, `configurar`, `remover-dados`) e `terminal-remoto` |
 | `installer/msi`, `installer/bundle` | Instalador WiX 7: MSI (serviço, recuperação, Event Log) e EXE (Burn) com tela em pt-BR |
 | `tests/HelpDesk.Agent.Tests` | Testes no Windows (CNG, registro, ACL, decisões do runtime, logs, normalização e coleta real do inventário) |
 
@@ -22,7 +23,7 @@ O teste de contrato com a API real está no backend: `backend/JpHelpDesk.Api.Tes
 
 | Caminho | Conteúdo |
 |---|---|
-| `%ProgramData%\JpHelpDesk\Agent\agent.json` | `servidorUrl` e, até o registro, `tokenRegistro` (gravado pelo instalador) |
+| `%ProgramData%\JpHelpDesk\Agent\agent.json` | `servidorUrl`, `terminalRemoto` (trava local, padrão `false`) e, até o registro, `tokenRegistro` (gravado pelo instalador) |
 | `%ProgramData%\JpHelpDesk\Agent\estado.json` | ID do dispositivo (não é segredo) |
 | `%ProgramData%\JpHelpDesk\Agent\logs\` | Logs diários, 14 dias |
 | Repositório de chaves da máquina (CNG) | Chave `JpHelpDesk.Agent.Identidade` — ECDSA P-256, não exportável |
@@ -34,6 +35,33 @@ A pasta `%ProgramData%\JpHelpDesk\Agent` fica restrita a SYSTEM e Administradore
 Enviado na primeira conexão, depois a cada `intervaloInventarioHoras` (padrão 6) **só se algo mudou**, e sempre que o
 técnico clica em "Atualizar inventário agora". O log mostra "Inventário coletado em X ms". Regras e motivos:
 [ADR-013](../docs/remote-management/decisoes.md).
+
+## Terminal remoto
+
+O técnico roda comandos avulsos de PowerShell ou CMD pela aba **Terminal** do dispositivo. Para funcionar, são
+necessárias **duas chaves**, as duas desligadas por padrão:
+
+1. **Na máquina (trava local):** só quem administra o computador liga. O servidor não consegue ligar.
+
+   | Como | Comando (prompt como administrador) |
+   |---|---|
+   | Na instalação (EXE) | caixa "Liberar o terminal remoto", ou `JpHelpDeskAgentSetup.exe /quiet ... TERMINAL_REMOTO=1` |
+   | Na instalação (MSI) | `msiexec /i JpHelpDeskAgent.msi ... TERMINAL_REMOTO=1 /qn` |
+   | Depois de instalado | `"C:\Program Files\JP Help Desk Agent\JpHelpDesk.Agent.exe" terminal-remoto habilitar` (ou `desabilitar`, `status`) |
+
+   O agente relê o `agent.json` a cada comando, e o painel vê a mudança no heartbeat seguinte (até 30 s).
+2. **Na pessoa:** o ADMIN concede a permissão "Terminal remoto" na tela **Usuários**. Isso vale também para
+   administradores.
+
+Os comandos rodam como **SYSTEM**:
+
+- tempo limite de 60 s por padrão, até 10 min;
+- saída cortada em 1 Mi caracteres;
+- um comando por vez;
+- motivo obrigatório.
+
+Cada comando fica no Event Log (Application, fonte "JP Help Desk Agent") e no log local, com id, shell e texto no
+início e status no fim. Regras e limitações: [ADR-014](../docs/remote-management/decisoes.md).
 
 ## Rodar em desenvolvimento (sem administrador)
 
