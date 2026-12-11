@@ -69,6 +69,20 @@ public static class AuthenticationExtensions
 
                 options.Events = new JwtBearerEvents
                 {
+                    // O WebSocket do navegador não envia o cabeçalho Authorization: o cliente SignalR manda o token
+                    // em ?access_token=. Aceito SÓ no hub de acesso remoto (em qualquer outra rota, token na URL é
+                    // ignorado — URLs acabam em logs).
+                    OnMessageReceived = context =>
+                    {
+                        if (context.Request.Path.StartsWithSegments(Hubs.AcessoRemotoHub.Rota)
+                            && context.Request.Query["access_token"] is { Count: 1 } token)
+                        {
+                            context.Token = token;
+                        }
+
+                        return Task.CompletedTask;
+                    },
+
                     // Token válido não basta: o usuário precisa continuar ativo e com o mesmo perfil.
                     // Assim, desativar alguém ou mudar seu perfil revoga os tokens já emitidos.
                     OnTokenValidated = async context =>

@@ -10,13 +10,19 @@ public sealed record MonitorSessao(int Indice, string Nome, int X, int Y, int La
 public sealed record OlaHelper(int ProcessoId, int SessaoId, IReadOnlyList<MonitorSessao> Monitores);
 
 /// <summary>Conteúdo de <see cref="TipoMensagem.Iniciar"/>.</summary>
-public sealed record ParametrosTransmissao(int Monitor, int LarguraMaxima, int QuadrosPorSegundo, int TaxaKbps)
+/// <param name="NomeTecnico">
+/// Quem está vendo a tela: aparece na barra visível durante toda a transmissão. Obrigatório — sem nome, sem barra,
+/// sem transmissão (não existe acesso oculto, ADR-015).
+/// </param>
+public sealed record ParametrosTransmissao(int Monitor, int LarguraMaxima, int QuadrosPorSegundo, int TaxaKbps, string NomeTecnico)
 {
     public const int LarguraMaximaPadrao = 1920;
     public const int QuadrosPorSegundoPadrao = 15;
     public const int TaxaKbpsPadrao = 2500;
+    public const int MaximoCaracteresNome = 100;
 
-    public static ParametrosTransmissao Padrao { get; } = new(0, LarguraMaximaPadrao, QuadrosPorSegundoPadrao, TaxaKbpsPadrao);
+    public static ParametrosTransmissao Padrao(string nomeTecnico) =>
+        new(0, LarguraMaximaPadrao, QuadrosPorSegundoPadrao, TaxaKbpsPadrao, nomeTecnico);
 
     /// <summary>Limites aceitos pelo helper (o serviço não deve pedir fora disso; se pedir, é recusado).</summary>
     public string? Validar() =>
@@ -24,6 +30,8 @@ public sealed record ParametrosTransmissao(int Monitor, int LarguraMaxima, int Q
         : LarguraMaxima is < 320 or > 3840 ? "Largura máxima deve estar entre 320 e 3840."
         : QuadrosPorSegundo is < 1 or > 30 ? "Quadros por segundo deve estar entre 1 e 30."
         : TaxaKbps is < 100 or > 20_000 ? "Taxa deve estar entre 100 e 20000 kbps."
+        : string.IsNullOrWhiteSpace(NomeTecnico) || NomeTecnico.Length > MaximoCaracteresNome
+            ? $"O nome do técnico é obrigatório (até {MaximoCaracteresNome} caracteres)."
         : null;
 }
 

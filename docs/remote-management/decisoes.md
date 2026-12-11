@@ -335,3 +335,94 @@ tela, então a captura e a entrada precisam de um processo dentro da sessão do 
   brilho médio), pipe real e PID errado recusado.
 - Testes de mutação: deixar de conferir o PID do cliente, aceitar o quadro vazio, ignorar o pedido de quadro-chave
   ou desligar a baixa latência fazem testes falharem.
+
+## ADR-016 — Acesso remoto (Fase 4, parte 2): sinalização, WebRTC, aceite e barra (2026-12-11)
+
+**Contexto:** a parte 2 liga o vídeo do helper (parte 1) ao navegador do técnico. Pelo plano original, o pedido de
+aceite e a barra visível ficariam para a parte 3. Isso deixaria a `main` com um acesso que mostra a tela sem
+perguntar nada, o que contraria a regra "sem acesso oculto".
+
+**Decisões:**
+- **O aceite e a barra vieram para a parte 2.** A parte 3 fica só com mouse, teclado e cursor. Nenhum commit tem
+  visualização sem aceite e sem barra.
+- **SIPSorcery 10.0.22.** É a versão corrente na data, sob a mesma licença aceita no ADR-015.
+  - Trilha só de envio, H.264 payload 96, `packetization-mode=1`, `profile-level-id=42e01f`.
+  - O pedido de quadro-chave do navegador (RTCP PLI/FIR) vira `PedirQuadroChave` no helper.
+  - URLs `turns:` são descartadas no agente, porque o SIPSorcery não valida o certificado. Só `stun:` e `turn:`.
+- **Aceite: `WTSSendMessage`** na sessão do console (`WTSGetActiveConsoleSessionId`).
+  - Botões Sim/Não, com **Não** como padrão, janela sempre por cima e 60 s de limite. Fim do tempo = negado.
+  - O texto traz o nome do técnico, o motivo, "VER a tela" e como encerrar.
+  - Sem usuário logado, o pedido é recusado.
+  - O agente nunca responde por conta própria. Não existe configuração que pule o aceite (o não assistido é da parte 4).
+- **Barra (no helper):** janela Win32 própria (sem WinForms), sempre por cima, re-afirmada a cada 2 s, que ignora
+  `WM_CLOSE`/Alt+F4.
+  - Mostra "Acesso remoto: <técnico> está vendo esta tela" e o botão "Encerrar".
+  - **Sem barra, sem transmissão:** a barra abre antes do primeiro quadro, e se ela falhar o helper sai com código 4.
+  - O clique em "Encerrar" volta ao serviço pelo pipe (`EncerradoPeloUsuario`), e o serviço avisa o servidor.
+- **Início do helper:**
+  - Como serviço (SYSTEM): `DuplicateTokenEx` → `SetTokenInformation(TokenSessionId)` → `CreateProcessAsUserW` em
+    `winsta0\default`.
+  - Em desenvolvimento (não SYSTEM): `Process.Start` na própria sessão.
+  - O helper tem 15 s para dizer "Olá" pelo pipe, e a conexão de vídeo tem 30 s para ficar `connected`.
+- **Sinalização: hub próprio para o técnico, `/hubs/acesso-remoto`** (separado do `/hubs/agentes`).
+  - Política `Equipe` (ADMIN/TÉCNICO), só WebSocket, `CloseOnAuthenticationExpiration`.
+  - O WebSocket do navegador não manda cabeçalho, então o JWT vai em `?access_token=`. Isso é aceito **só nesse
+    caminho**; em qualquer outra rota, o token na URL é ignorado, porque URLs acabam em logs.
+- **Quem fala com a sessão:**
+  - Só o técnico que pediu, **pela mesma conexão**: outra aba do mesmo técnico não injeta sinais nem encerra.
+  - Só o agente do dispositivo da sessão.
+  - O navegador não manda oferta, e o agente não manda resposta.
+  - O status não volta para trás.
+  - Um técnico que fecha a tela ou um agente que cai deixa a sessão `INTERROMPIDA`, e o outro lado é avisado.
+  - Uma sessão abandonada (pendente além de 120 s, ou com o agente desconectado) é dada como interrompida no pedido
+    seguinte.
+- **Uma sessão em andamento por computador:** garantida por índice único filtrado
+  (`IX_SessoesRemotas_DispositivoId_EmAndamento`).
+- **TURN:** credenciais no formato "TURN REST API" do coturn: usuário `"<expira>:<sessão>"`, senha
+  `Base64(HMAC-SHA1(segredo, usuário))`.
+  - O SHA-1 é exigência do coturn, não escolha nossa. A credencial vale 10 min, e o segredo nunca sai do servidor.
+  - Sem configuração (`AcessoRemoto:Stun`/`Turn`), só há candidatos locais, o que basta na mesma rede.
+- **Auditoria:** `SESSAO_REMOTA_SOLICITADA`, `_ACEITA`, `_RECUSADA` e `_ENCERRADA`, com técnico, dispositivo, motivo,
+  usuário local e mensagem final. A tabela `SessoesRemotas` guarda o histórico, mostrado na aba "Acesso remoto".
+- **Navegador:** `@microsoft/signalr` 10.0.11 (MIT, mesma versão do servidor), carregado sob demanda. Não entra no
+  pacote inicial.
+  - O navegador responde à oferta do agente.
+  - Candidatos que chegam antes da oferta ficam guardados.
+
+**O que o teste real (Edge + API + agente em desenvolvimento) encontrou:**
+- **O vídeo chegava e era decodificado** (1920×1080, 0 pacotes perdidos), **mas ficava parado**.
+  - O Angular cria o `<video>` com `setAttribute`, e o atributo `muted` assim **não liga a propriedade `muted`**.
+  - O navegador então trata o vídeo como "com som" e bloqueia o autoplay.
+  - Correção: `video.muted = true` e `play()` explícito, com teste que falha sem a correção.
+  - Os testes unitários não pegavam o problema, porque o jsdom não tem autoplay.
+- Os candidatos mDNS (`*.local`) do navegador funcionaram com o SIPSorcery na mesma máquina.
+- **Automação do diálogo de aceite:** o diálogo do `WTSSendMessage` pertence ao `csrss`.
+  - O UIAutomation lê o texto, mas não expõe os botões como clicáveis.
+  - `BM_CLICK` por Win32, a partir de um processo do usuário logado, funciona: foi assim que o teste respondeu.
+  - Consequência: um programa que já roda como o usuário consegue "clicar Sim" por ele. Isso não abre brecha nova,
+    porque um programa assim já vê a tela e controla o mouse desse usuário. A barra visível continua sendo a garantia
+    de que o usuário percebe o acesso.
+
+**Limitações conhecidas (parte 2):**
+- Só visualização: mouse, teclado e cursor são da parte 3.
+- O caminho como SYSTEM (`CreateProcessAsUserW`) **ainda não foi executado**: em desenvolvimento o agente não é
+  SYSTEM e usa `Process.Start`. O teste real fica para o aceite instalado (parte 5), junto com o coturn.
+- Não há limite de frequência para pedidos: depois de uma recusa, o técnico pode pedir de novo na hora. Cada pedido
+  fica na auditoria.
+- Sem TURN configurado, só funciona na mesma rede (ou com rota direta).
+
+**Validação (parte 2):**
+- Testes do agente:
+  - WebRTC real entre dois pares SIPSorcery, com quadros H.264 reais e PLI;
+  - o coordenador com o pipe e o helper reais;
+  - a barra como janela Win32 real.
+- Backend: integração com técnico e agente pelos hubs reais, mais um teste de contrato com o agente real.
+- Testes de mutação:
+  - pular o aceite, deixar a barra opcional, aceitar o token na URL em qualquer rota ou não conferir a conexão do
+    técnico fazem testes falharem;
+  - a última mutação passava na primeira rodada; o teste da "outra aba" foi acrescentado por causa disso;
+  - no frontend, tirar `video.muted = true` faz teste falhar.
+- Teste real no Edge, com o agente em desenvolvimento nesta máquina, em três desfechos: o técnico encerra, o usuário
+  encerra na barra e o usuário nega.
+  - Em todos: vídeo 1920×1080 avançando, barra com o nome do técnico (aparece também na imagem transmitida),
+    histórico com a mensagem final certa, e nenhum processo ou janela sobrando.

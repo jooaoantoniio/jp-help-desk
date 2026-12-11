@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Acesso remoto (Fase 4), lado do SERVIÇO: pedido de aceite ao usuário, abertura do helper na sessão do usuário,
+    conexão WebRTC (SIPSorcery) com o navegador do técnico e a ponte dos quadros H.264 do helper para a trilha de vídeo.
+    Licença do SIPSorcery: BSD-3 com "Additional Use Restriction" — ver ADR-015 em docs/remote-management/decisoes.md.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- LibraryImport (WTS, CreateProcessAsUser) gera código com ponteiros. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SIPSorcery" Version="10.0.22" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HelpDesk.Agent.Core\HelpDesk.Agent.Core.csproj" />
+    <ProjectReference Include="..\HelpDesk.Agent.SessionHelper\HelpDesk.Agent.SessionHelper.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HelpDesk.Agent.Tests" />
+  </ItemGroup>
+
+</Project>

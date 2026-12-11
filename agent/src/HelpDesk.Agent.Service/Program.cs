@@ -5,7 +5,9 @@ using HelpDesk.Agent.Core.Configuracao;
 using HelpDesk.Agent.Core.Identidade;
 using HelpDesk.Agent.Core.Sistema;
 using HelpDesk.Agent.Diagnostics;
+using HelpDesk.Agent.Core.Contratos;
 using HelpDesk.Agent.Inventory;
+using HelpDesk.Agent.RemoteAccess;
 using HelpDesk.Agent.Service;
 using HelpDesk.Agent.Service.Instalacao;
 using HelpDesk.Agent.Service.Logging;
@@ -134,6 +136,9 @@ if (WindowsServiceHelpers.IsWindowsService())
     // Terminal remoto: cada comando executado também fica no Visualizador de Eventos — trilha na própria máquina,
     // independente do servidor.
     builder.Logging.AddFilter<EventLogLoggerProvider>(typeof(TerminalRemoto).FullName, LogLevel.Information);
+
+    // Acesso remoto: pedido, resposta do usuário, início e fim de cada sessão.
+    builder.Logging.AddFilter<EventLogLoggerProvider>(typeof(AcessoRemoto).FullName, LogLevel.Information);
 }
 else
 {
@@ -153,6 +158,15 @@ builder.Services.AddSingleton<IInformacoesSistema>(new InformacoesWindows(Versao
 builder.Services.AddSingleton<IColetorInventario, ColetorInventarioWindows>();
 builder.Services.AddSingleton<IExecutorProcessos, ExecutorProcessosWindows>();
 builder.Services.AddSingleton<TerminalRemoto>();
+builder.Services.AddSingleton<IAmbienteSessao, AmbienteSessaoWindows>();
+builder.Services.AddSingleton<ILancadorHelper>(new LancadorHelperWindows(
+    Environment.ProcessPath ?? throw new InvalidOperationException("Caminho do executável do agente desconhecido.")));
+builder.Services.AddSingleton<Func<Guid, IReadOnlyList<ServidorIce>, IConexaoVideo>>(sp =>
+{
+    var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger<ConexaoWebRtc>();
+    return (sessao, servidores) => new ConexaoWebRtc(sessao, servidores, logger);
+});
+builder.Services.AddSingleton<IAcessoRemoto, AcessoRemoto>();
 builder.Services.AddSingleton<ITransporteAgente, TransportePadrao>();
 builder.Services.AddSingleton<AgenteRuntime>();
 builder.Services.AddHostedService<AgenteWorker>();

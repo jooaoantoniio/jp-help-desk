@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Text;
 using HelpDesk.Agent.Service.Instalacao;
 using HelpDesk.Agent.SessionHelper;
+using HelpDesk.Agent.SessionHelper.Barra;
 using HelpDesk.Agent.SessionHelper.Captura;
 using HelpDesk.Agent.SessionHelper.Codificacao;
 using HelpDesk.Agent.SessionHelper.Ipc;
@@ -11,7 +13,15 @@ namespace HelpDesk.Agent.Tests.SessionHelper;
 public class HelperSessaoTests
 {
     private static readonly TimeSpan Limite = TimeSpan.FromSeconds(10);
-    private static readonly ParametrosTransmissao Parametros = new(0, 1920, 30, 1000);
+    private static readonly ParametrosTransmissao Parametros = new(0, 1920, 30, 1000, "Ana Técnica");
+
+    /// <summary>Barra falsa: registra quando abriu/fechou e permite simular o clique em "Encerrar".</summary>
+    private sealed class BarraFalsa(string nome, Action aoEncerrar, ConcurrentQueue<string> eventos) : IBarraSessao
+    {
+        public string Nome { get; } = nome;
+        public void ClicarEncerrar() => aoEncerrar();
+        public void Dispose() => eventos.Enqueue("barra-fechada");
+    }
 
     private sealed class CapturaFalsa : ICapturaTela
     {
@@ -60,6 +70,8 @@ public class HelperSessaoTests
         public required Task<int> Execucao { get; init; }
         public required CapturaFalsa Captura { get; init; }
         public required CodificadorFalso Codificador { get; init; }
+        public required ConcurrentQueue<string> Eventos { get; init; }
+        public BarraFalsa? Barra { get; set; }
 
         public async Task<Mensagem> ReceberAsync(TipoMensagem? tipo = null)
         {
@@ -82,7 +94,10 @@ public class HelperSessaoTests
         }
     }
 
-    private static async Task<Ambiente> IniciarAsync(Func<int, int, int, int, ICodificadorVideo>? criarCodificador = null, Func<int, ICapturaTela>? abrirCaptura = null)
+    private static async Task<Ambiente> IniciarAsync(
+        Func<int, int, int, int, ICodificadorVideo>? criarCodificador = null,
+        Func<int, ICapturaTela>? abrirCaptura = null,
+        bool barraFalha = false)
     {
         var nome = PipeHelper.NovoNome();
         var servidor = PipeHelper.CriarServidor(nome);
@@ -90,20 +105,97 @@ public class HelperSessaoTests
         var canalHelper = await PipeHelper.ConectarAsync(nome, Limite, CancellationToken.None);
         var servico = await aceitar;
 
+        var eventos = new ConcurrentQueue<string>();
         var captura = new CapturaFalsa();
         var codificador = new CodificadorFalso();
+        Ambiente? ambiente = null;
         var recursos = new RecursosHelper(
             () => [new MonitorSessao(0, @"\\.\DISPLAY1", 0, 0, 64, 48, true)],
             abrirCaptura ?? (_ => captura),
             criarCodificador ?? ((l, a, _, _) =>
             {
                 codificador.Criados.Add((l, a));
-                return codificador;
+                return new CodificadorQueRegistra(codificador, eventos);
             }),
+            (nomeTecnico, aoEncerrar) =>
+            {
+                if (barraFalha)
+                {
+                    throw new BarraIndisponivelException("Sem área de trabalho.");
+                }
+                eventos.Enqueue("barra-aberta");
+                var barra = new BarraFalsa(nomeTecnico, aoEncerrar, eventos);
+                ambiente!.Barra = barra;
+                return barra;
+            },
             TimeProvider.System);
 
         var execucao = Task.Run(() => new HelperSessao(canalHelper, recursos).ExecutarAsync(CancellationToken.None));
-        return new Ambiente { Servico = servico, CanalHelper = canalHelper, Execucao = execucao, Captura = captura, Codificador = codificador };
+        ambiente = new Ambiente
+        {
+            Servico = servico, CanalHelper = canalHelper, Execucao = execucao, Captura = captura, Codificador = codificador, Eventos = eventos
+        };
+        return ambiente;
+    }
+
+    /// <summary>Registra cada quadro codificado na mesma fila dos eventos da barra (para conferir a ordem).</summary>
+    private sealed class CodificadorQueRegistra(CodificadorFalso interno, ConcurrentQueue<string> eventos) : ICodificadorVideo
+    {
+        public byte[]? Codificar(ReadOnlySpan<byte> nv12, long horario100ns, bool forcarChave)
+        {
+            eventos.Enqueue("quadro");
+            return interno.Codificar(nv12, horario100ns, forcarChave);
+        }
+
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task Barra_com_o_nome_do_tecnico_abre_antes_do_primeiro_quadro_e_fecha_depois_do_ultimo()
+    {
+        await using var a = await IniciarAsync();
+        await a.ReceberAsync(TipoMensagem.Ola);
+        await a.Servico.EnviarAsync(TipoMensagem.Iniciar, JsonHelper.Serializar(Parametros));
+        await a.ReceberAsync(TipoMensagem.QuadroVideo);
+        await a.ReceberAsync(TipoMensagem.QuadroVideo);
+
+        await a.Servico.EnviarAsync(TipoMensagem.Parar, ReadOnlyMemory<byte>.Empty);
+        Assert.Equal(0, await a.Execucao.WaitAsync(Limite));
+
+        var eventos = a.Eventos.ToArray();
+        Assert.Equal("Ana Técnica", a.Barra!.Nome);
+        Assert.Equal("barra-aberta", eventos[0]);
+        Assert.Equal("barra-fechada", eventos[^1]);
+        Assert.Contains("quadro", eventos);
+    }
+
+    [Fact]
+    public async Task Encerrar_na_barra_para_a_transmissao_e_avisa_o_servico()
+    {
+        await using var a = await IniciarAsync();
+        await a.ReceberAsync(TipoMensagem.Ola);
+        await a.Servico.EnviarAsync(TipoMensagem.Iniciar, JsonHelper.Serializar(Parametros));
+        await a.ReceberAsync(TipoMensagem.QuadroVideo);
+
+        a.Barra!.ClicarEncerrar();
+
+        await a.ReceberAsync(TipoMensagem.EncerradoPeloUsuario);
+        Assert.Equal(0, await a.Execucao.WaitAsync(Limite));
+        Assert.Equal("barra-fechada", a.Eventos.ToArray()[^1]);
+        Assert.True(a.Captura.Disposed);
+    }
+
+    [Fact]
+    public async Task Sem_barra_nada_e_transmitido_e_o_helper_termina_com_codigo_4()
+    {
+        await using var a = await IniciarAsync(barraFalha: true);
+        await a.ReceberAsync(TipoMensagem.Ola);
+        await a.Servico.EnviarAsync(TipoMensagem.Iniciar, JsonHelper.Serializar(Parametros));
+
+        Assert.Contains("Sem área de trabalho", Encoding.UTF8.GetString((await a.ReceberAsync(TipoMensagem.Erro)).Conteudo));
+        Assert.Equal(4, await a.Execucao.WaitAsync(Limite));
+        Assert.Equal(0, a.Captura.Chamadas);
+        Assert.Equal(0, a.Codificador.Codificados);
     }
 
     [Fact]

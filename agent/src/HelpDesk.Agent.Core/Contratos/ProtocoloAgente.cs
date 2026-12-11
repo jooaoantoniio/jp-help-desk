@@ -23,12 +23,15 @@ public static class ProtocoloAgente
         public const string IniciarComando = "IniciarComando";
         public const string EnviarSaidaComando = "EnviarSaidaComando";
         public const string FinalizarComando = "FinalizarComando";
+        public const string AtualizarSessaoRemota = "AtualizarSessaoRemota";
+        public const string EnviarSinalSessaoRemota = "EnviarSinalSessaoRemota";
     }
 
     /// <summary>
     /// Mensagens do servidor para o agente. Lista fechada: o agente só reage a estes nomes. A única que executa
     /// algo é <see cref="ExecutarComando"/> (terminal remoto), e só se o administrador da máquina liberou
-    /// (agent.json "terminalRemoto": true) — ADR-014.
+    /// (agent.json "terminalRemoto": true) — ADR-014. <see cref="IniciarSessaoRemota"/> só mostra a tela depois de o
+    /// usuário da máquina clicar "Sim", e sempre com a barra visível — ADR-016.
     /// </summary>
     public static class MensagensServidor
     {
@@ -40,6 +43,18 @@ public static class ProtocoloAgente
 
         /// <summary>Terminal remoto: encerrar o comando em execução (argumento: ID do comando).</summary>
         public const string CancelarComando = "CancelarComando";
+
+        /// <summary>
+        /// Acesso remoto: um técnico pediu para ver a tela (<see cref="SessaoRemotaAgente"/>). Nada é capturado antes de
+        /// o usuário da máquina permitir; durante a sessão a barra com o nome do técnico fica na tela (ADR-015, ADR-016).
+        /// </summary>
+        public const string IniciarSessaoRemota = "IniciarSessaoRemota";
+
+        /// <summary>Acesso remoto: resposta SDP ou candidato ICE vindo do navegador (<see cref="SinalSessaoRemota"/>).</summary>
+        public const string SinalSessaoRemota = "SinalSessaoRemota";
+
+        /// <summary>Acesso remoto: o técnico encerrou (argumento: ID da sessão).</summary>
+        public const string EncerrarSessaoRemota = "EncerrarSessaoRemota";
     }
 
     /// <summary>Máximo de registros de log por chamada aceito pelo hub.</summary>

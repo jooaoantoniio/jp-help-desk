@@ -144,6 +144,16 @@ public class CanalMensagensTests
     [InlineData(0, 1920, 15, 50, false)]
     public void Parametros_de_transmissao_sao_validados(int monitor, int largura, int qps, int kbps, bool valido)
     {
-        Assert.Equal(valido, new ParametrosTransmissao(monitor, largura, qps, kbps).Validar() is null);
+        Assert.Equal(valido, new ParametrosTransmissao(monitor, largura, qps, kbps, "Ana Técnica").Validar() is null);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public void Transmissao_sem_nome_do_tecnico_e_recusada(string? nome)
+    {
+        Assert.Contains("nome do técnico", ParametrosTransmissao.Padrao(nome!).Validar());
+        Assert.NotNull((ParametrosTransmissao.Padrao("Ana") with { NomeTecnico = new string('a', 101) }).Validar());
     }
 }

@@ -60,6 +60,7 @@ public sealed class AgenteRuntime(
     IInformacoesSistema sistema,
     IColetorInventario coletorInventario,
     TerminalRemoto terminal,
+    IAcessoRemoto acessoRemoto,
     FilaLogsRemotos filaLogs,
     ITransporteAgente transporte,
     TimeProvider tempo,
@@ -268,6 +269,13 @@ public sealed class AgenteRuntime(
             terminal.Receber(comando, canal, Volatile.Read(ref _vidaConexao)?.Token ?? new CancellationToken(canceled: true)));
         conexao.On<Guid>(ProtocoloAgente.MensagensServidor.CancelarComando, terminal.Cancelar);
 
+        // Acesso remoto (Fase 4): o pedido só vira vídeo depois do "Permitir" do usuário e com a barra na tela.
+        var canalSessoes = new CanalSessoesHub(conexao);
+        conexao.On<SessaoRemotaAgente>(ProtocoloAgente.MensagensServidor.IniciarSessaoRemota, sessao =>
+            acessoRemoto.Receber(sessao, canalSessoes, Volatile.Read(ref _vidaConexao)?.Token ?? new CancellationToken(canceled: true)));
+        conexao.On<SinalSessaoRemota>(ProtocoloAgente.MensagensServidor.SinalSessaoRemota, acessoRemoto.ReceberSinal);
+        conexao.On<Guid>(ProtocoloAgente.MensagensServidor.EncerrarSessaoRemota, acessoRemoto.Encerrar);
+
         var falhasSeguidas = 0;
         while (true)
         {
@@ -449,6 +457,7 @@ public sealed class AgenteRuntime(
 
         await vida.CancelAsync();
         await terminal.AguardarAsync();
+        await acessoRemoto.AguardarAsync();
         vida.Dispose();
     }
 
@@ -561,4 +570,13 @@ internal sealed class CanalComandosHub(HubConnection conexao) : ICanalComandos
         limite.CancelAfter(Limite);
         return limite;
     }
+}
+/// <summary>Chamadas do acesso remoto ao servidor pelos métodos do hub.</summary>
+internal sealed class CanalSessoesHub(HubConnection conexao) : ICanalSessoes
+{
+    public Task AtualizarAsync(AtualizacaoSessaoAgente atualizacao, CancellationToken ct) =>
+        conexao.InvokeAsync(ProtocoloAgente.MetodosHub.AtualizarSessaoRemota, atualizacao, ct);
+
+    public Task EnviarSinalAsync(SinalSessaoRemota sinal, CancellationToken ct) =>
+        conexao.InvokeAsync(ProtocoloAgente.MetodosHub.EnviarSinalSessaoRemota, sinal, ct);
 }

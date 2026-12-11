@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using HelpDesk.Agent.SessionHelper.Barra;
 using HelpDesk.Agent.SessionHelper.Captura;
 using HelpDesk.Agent.SessionHelper.Codificacao;
 using HelpDesk.Agent.SessionHelper.Ipc;
@@ -13,17 +14,20 @@ public interface ICodificadorVideo : IDisposable
 }
 
 /// <summary>O que o helper usa do sistema; os testes trocam por versões controladas.</summary>
+/// <param name="AbrirBarra">Mostra a barra visível (nome do técnico, ação ao clicar "Encerrar").</param>
 public sealed record RecursosHelper(
     Func<List<MonitorSessao>> Monitores,
     Func<int, ICapturaTela> AbrirCaptura,
     Func<int, int, int, int, ICodificadorVideo> CriarCodificador,
+    Func<string, Action, IBarraSessao> AbrirBarra,
     TimeProvider Tempo)
 {
-    /// <summary>Captura DXGI e codificador H.264 do Windows.</summary>
+    /// <summary>Captura DXGI, codificador H.264 e barra Win32 do Windows.</summary>
     public static RecursosHelper DoWindows() => new(
         CapturaTela.Monitores,
         indice => new CapturaTela(indice),
         (largura, altura, qps, kbps) => new CodificadorWindows(new CodificadorH264(largura, altura, qps, kbps)),
+        (nome, aoEncerrar) => new BarraSessao(nome, aoEncerrar),
         TimeProvider.System);
 
     private sealed class CodificadorWindows(CodificadorH264 codificador) : ICodificadorVideo
@@ -38,7 +42,8 @@ public sealed record RecursosHelper(
 /// <summary>
 /// O processo auxiliar na sessão do usuário (aberto pelo serviço com <c>sessao-helper</c>). Fala só com o serviço,
 /// pelo pipe: apresenta-se (<see cref="TipoMensagem.Ola"/>), espera <see cref="TipoMensagem.Iniciar"/> e transmite
-/// quadros H.264 até receber <see cref="TipoMensagem.Parar"/> ou o pipe fechar. Não acessa a rede.
+/// quadros H.264 até receber <see cref="TipoMensagem.Parar"/>, o pipe fechar ou o usuário clicar "Encerrar" na barra.
+/// A barra é aberta antes do primeiro quadro e fechada depois do último. Não acessa a rede.
 /// </summary>
 public sealed class HelperSessao(CanalMensagens canal, RecursosHelper recursos)
 {
@@ -48,8 +53,12 @@ public sealed class HelperSessao(CanalMensagens canal, RecursosHelper recursos)
     public static readonly TimeSpan EsperaRecaptura = TimeSpan.FromSeconds(1);
 
     private volatile bool _pedidoChave = true;
+    private volatile bool _encerradoPeloUsuario;
 
-    /// <summary>0: encerrou normalmente; 2: parâmetros recusados ou serviço não mandou iniciar; 3: sem codificador H.264.</summary>
+    /// <summary>
+    /// 0: encerrou normalmente (inclusive pelo usuário na barra); 2: parâmetros recusados ou serviço não mandou
+    /// iniciar; 3: sem codificador H.264; 4: a barra não pôde ser mostrada (nada foi transmitido).
+    /// </summary>
     public async Task<int> ExecutarAsync(CancellationToken ct)
     {
         await canal.EnviarAsync(TipoMensagem.Ola,
@@ -83,6 +92,23 @@ public sealed class HelperSessao(CanalMensagens canal, RecursosHelper recursos)
         }
 
         using var parada = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        // Sem barra, sem transmissão: o usuário sempre vê que alguém está na tela (ADR-015).
+        IBarraSessao barra;
+        try
+        {
+            barra = recursos.AbrirBarra(parametros.NomeTecnico.Trim(), () =>
+            {
+                _encerradoPeloUsuario = true;
+                parada.Cancel();
+            });
+        }
+        catch (Exception e)
+        {
+            await EnviarErroAsync(e is BarraIndisponivelException ? e.Message : "Não foi possível mostrar a barra de acesso remoto: " + e.Message, ct);
+            return 4;
+        }
+
         var leitura = LerComandosAsync(parada);
         var codigo = 0;
         try
@@ -91,14 +117,26 @@ public sealed class HelperSessao(CanalMensagens canal, RecursosHelper recursos)
         }
         catch (OperationCanceledException) when (parada.IsCancellationRequested)
         {
-            // Parar, pipe fechado ou serviço encerrando.
+            // Parar, pipe fechado, serviço encerrando ou "Encerrar" na barra.
         }
         finally
         {
             await parada.CancelAsync();
+            barra.Dispose(); // depois do último quadro
         }
 
         await leitura;
+        if (_encerradoPeloUsuario)
+        {
+            try
+            {
+                await canal.EnviarAsync(TipoMensagem.EncerradoPeloUsuario, ReadOnlyMemory<byte>.Empty, ct);
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException)
+            {
+                // Serviço já fechou o pipe: a sessão acaba do mesmo jeito.
+            }
+        }
         return codigo;
     }
 

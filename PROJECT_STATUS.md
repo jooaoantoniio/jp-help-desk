@@ -1,6 +1,6 @@
 # PROJECT_STATUS — HelpDesk Remote Management
 
-Última atualização: 2026-12-10
+Última atualização: 2026-12-11
 
 Arquitetura: [docs/remote-management/arquitetura.md](docs/remote-management/arquitetura.md) ·
 Decisões: [docs/remote-management/decisoes.md](docs/remote-management/decisoes.md) ·
@@ -8,15 +8,15 @@ Agente: [agent/README.md](agent/README.md)
 
 ## Fase 4 — Acesso remoto (WebRTC) (em andamento)
 
-Decisões aprovadas (ADR-015): SIPSorcery 10.0.21 (licença com cláusula adicional aceita), H.264 do Windows (Media
+Decisões aprovadas (ADR-015; parte 2 no ADR-016): SIPSorcery 10.0.22 (licença com cláusula adicional aceita), H.264 do Windows (Media
 Foundation), modelo "aceite + barra sempre", coturn com credenciais temporárias, área de trabalho segura incluída.
 Entrega em 5 partes, cada uma testada e com commit próprio:
 
 | Parte | Conteúdo | Status |
 |---|---|---|
 | 1 | SessionHelper: captura DXGI, H.264, Named Pipe protegido | **Feita** — testes com captura, codificação e pipe reais |
-| 2 | Sinalização + WebRTC, visualização no navegador | Pendente |
-| 3 | Mouse/teclado, pedido de aceite e barra visível | Pendente |
+| 2 | Sinalização + WebRTC, visualização no navegador, **pedido de aceite e barra visível** (antecipados da parte 3 para nunca haver visualização sem aviso) | **Feita** — testes com WebRTC, pipe e helper reais; teste real no Edge com o agente nesta máquina |
+| 3 | Mouse, teclado e cursor | Pendente |
 | 4 | Acesso não assistido, área de trabalho segura, várias sessões, Windows Server | Pendente |
 | 5 | coturn, CI com relay, instalador, teste de aceite instalado | Pendente |
 
@@ -118,9 +118,9 @@ Teste de aceite com o agente **instalado como serviço** (script elevado, HTTPS 
 
 | Suíte | Total | Situação |
 |---|---|---|
-| Backend (`dotnet test --solution backend/JpHelpDesk.slnx`) | 144 (76 originais + 68 do Remote Management, 12 deles de contrato com o agente real) | todos passando, 5 execuções seguidas |
-| Agente (`dotnet test --solution agent/HelpDesk.Agent.slnx`) | 202 (inclui processos reais de PowerShell/CMD, captura de tela e codificação H.264 reais) | 201 passando, 1 ignorado localmente (ACL exige administrador; roda no CI). No CI, os testes de captura e H.264 são ignorados se o runner não tiver tela ou Media Foundation |
-| Frontend (`npx ng test --watch=false`) | 106 (58 originais + 21 da tela Dispositivos + 11 do inventário + 16 do terminal) | todos passando |
+| Backend (`dotnet test --solution backend/JpHelpDesk.slnx`) | 154 (76 originais + 78 do Remote Management, 13 deles de contrato com o agente real) | todos passando, 5 execuções seguidas |
+| Agente (`dotnet test --solution agent/HelpDesk.Agent.slnx`) | 228 (inclui processos reais de PowerShell/CMD, captura de tela, codificação H.264, WebRTC entre dois pares e a janela da barra, todos reais) | 227 passando, 1 ignorado localmente (ACL exige administrador; roda no CI). No CI, os testes de captura e H.264 são ignorados se o runner não tiver tela ou Media Foundation |
+| Frontend (`npx ng test --watch=false`) | 120 (58 originais + 21 da tela Dispositivos + 11 do inventário + 16 do terminal + 14 do acesso remoto) | todos passando |
 
 Testes de mutação: desligar o uso único do desafio, a checagem de revogação, a remoção do token do disco
 ou a reconexão faz testes falharem. No frontend, liberar as ações de administrador para o técnico faz teste falhar.
@@ -131,6 +131,9 @@ faz 3 falharem (1 do agente e 2 de contrato com o agente real); no frontend, ign
 sempre desde o início faz 4 testes falharem.
 Fase 4 (parte 1): não conferir o PID do cliente do pipe, aceitar o primeiro quadro vazio, ignorar o pedido de
 quadro-chave ou desligar a baixa latência do codificador faz testes falharem.
+Fase 4 (parte 2): pular o aceite, deixar a barra opcional, aceitar o token na URL em qualquer rota ou não conferir a
+conexão do técnico faz testes falharem (a última passava; o teste da "outra aba" foi criado por isso); no frontend,
+tirar `video.muted = true` faz teste falhar.
 
 CI: job `Windows Agent` (windows-latest: build, testes e instalador WiX — EXE e MSI como artefatos).
 
@@ -161,6 +164,14 @@ o token em texto puro no log do MSI (entrega pela tabela Registry) — corrigido
   - executa como SYSTEM (rodar na sessão do usuário é da Fase 4);
   - caracteres fora da code page OEM saem trocados (`?` ou letra sem acento; ex.: "ã" no Windows en-US);
   - há uma janela de microssegundos entre criar o processo e colocá-lo no Job Object.
+- Acesso remoto (ADR-016):
+  - o início do helper como SYSTEM (`CreateProcessAsUserW`) ainda não rodou de verdade, porque em desenvolvimento o
+    agente usa `Process.Start`. Fica para o aceite instalado da parte 5;
+  - não há limite de frequência para pedidos: depois de uma recusa, o técnico pode pedir de novo na hora (tudo fica na
+    auditoria);
+  - sem TURN configurado, só funciona na mesma rede.
+- `npm audit`: 2 alertas só de desenvolvimento (vite dentro do `@angular/build`: 1 alto, 1 baixo). A correção exige
+  atualizar o `@angular/build`. Aguarda decisão. O alerta do `zod` foi corrigido por `npm audit fix` (4.6.5 → 4.6.7).
 - A primeira tentativa do teste com reinício falhou: no boot, o `JpHelpDesk.Agent.exe` não existia mais (o agente
   tinha rodado e encerrado normalmente; o Defender não detectou nada). A causa provável é uma exclusão agendada para
   o boot deixada por uma rodada anterior do teste de aceite. Não foi comprovada, porque os logs daquela rodada já
@@ -173,7 +184,7 @@ o token em texto puro no log do MSI (entrega pela tabela Registry) — corrigido
 
 1. ~~Declarar a Fase 2 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-09.
 2. ~~Declarar a Fase 3 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-10 (commit 1ee3332).
-3. Fase 4 — Acesso remoto (WebRTC): parte 1 feita; parte 2 (sinalização e WebRTC) em andamento.
+3. Fase 4 — Acesso remoto (WebRTC): partes 1 e 2 feitas; parte 3 (mouse, teclado e cursor) é a próxima.
 
 ## Próximas fases (cada uma depende do aceite da anterior)
 

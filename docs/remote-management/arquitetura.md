@@ -186,6 +186,37 @@ erDiagram
 Colunas novas: `Usuarios.TerminalRemoto` (permissão, concedida pelo ADMIN) e `Dispositivos.TerminalRemotoHabilitado`
 (espelho da trava local informada pelo agente). Migration: `20261210104926_RemoteManagementFase3Terminal` (ADR-014).
 
+### Acesso remoto (Fase 4: mais 1 tabela)
+
+```mermaid
+erDiagram
+    DISPOSITIVO ||--o{ SESSAO_REMOTA : ""
+    USUARIO ||--o{ SESSAO_REMOTA : "pediu"
+
+    SESSAO_REMOTA {
+        guid Id PK
+        guid DispositivoId FK
+        int UsuarioId FK
+        string Modo "ASSISTIDO"
+        string Motivo "5 a 500"
+        string Status "índice único filtrado: 1 em andamento por dispositivo"
+        string UsuarioLocal "quem aceitou ou negou"
+        string Mensagem "mensagem final"
+        string ConexaoTecnicoId "só ela fala com a sessão"
+        string ConexaoAgenteId
+        datetimeoffset SolicitadaEm
+        datetimeoffset AceitaEm
+        datetimeoffset IniciadaEm
+        datetimeoffset EncerradaEm
+        int EncerradaPorId FK "técnico que encerrou"
+        string Ip
+    }
+```
+
+Status: `SOLICITADA → AGUARDANDO_ACEITE → CONECTANDO → ATIVA → ENCERRADA`, ou `RECUSADA`, `FALHOU` e `INTERROMPIDA`
+(sem volta). Migration: `20261211120601_RemoteManagementFase4AcessoRemoto` (só criações; ADR-016).
+
+
 ## Fluxos de segurança
 
 ### 1. Registro (uma vez por instalação)
@@ -294,7 +325,44 @@ sequenceDiagram
 Se o agente cair no meio, o servidor marca `INTERROMPIDO` e o agente mata o processo (o fim da conexão cancela o
 comando). Se não houver resposta até o tempo limite + 2 min, o servidor também marca `INTERROMPIDO`.
 
-### 5. Revogação
+### 5. Acesso remoto (assistido)
+
+```mermaid
+sequenceDiagram
+    actor Tecnico as Técnico
+    participant Web as HelpDesk Web
+    participant HubT as Hub /hubs/acesso-remoto
+    participant HubA as Hub /hubs/agentes
+    participant Agente as Serviço (sessão 0)
+    actor Usuario as Usuário da máquina
+    participant Helper as Helper (sessão do usuário)
+
+    Tecnico->>Web: motivo + "Pedir acesso"
+    Web->>HubT: IniciarSessao (JWT em ?access_token, só neste hub)
+    Note over HubT: online, uma sessão por vez, audita SOLICITADA,<br/>credenciais TURN temporárias
+    HubT->>HubA: IniciarSessaoRemota (nome do técnico, motivo, ICE)
+    HubA->>Agente: IniciarSessaoRemota
+    Agente->>Usuario: WTSSendMessage Sim/Não (padrão Não, 60 s)
+    alt Não ou sem resposta
+        Agente->>HubA: RECUSADA → técnico avisado
+    else Sim
+        Agente->>Helper: inicia na sessão do usuário + Named Pipe
+        Helper->>Usuario: barra "<técnico> está vendo esta tela" [Encerrar]
+        Agente->>HubA: oferta SDP + candidatos
+        HubA-->>Web: Sinal (via servidor, só para a conexão do técnico)
+        Web->>HubT: resposta SDP + candidatos
+        HubT-->>Agente: Sinal
+        Helper-->>Agente: quadros H.264 (pipe)
+        Agente-->>Web: vídeo WebRTC (DTLS-SRTP; direto ou pelo TURN)
+    end
+    opt Encerrar (técnico, barra, navegador ou queda)
+        Note over Agente,Helper: fecha o vídeo e a barra; status final + auditoria
+    end
+```
+
+O servidor só repassa sinais: a mídia não passa pela API. Regras e limitações: ADR-016.
+
+### 6. Revogação
 
 O ADMIN revoga o dispositivo → `Ativo = false`, a conexão WSS aberta é **abortada na hora**,
 tokens ainda válidos deixam de ser aceitos (`OnTokenValidated` consulta o banco) e a autenticação
@@ -311,6 +379,7 @@ seguinte responde 403. Tudo vai para a auditoria.
 | `HelpDesk.Agent.Inventory` | Coleta de inventário: WMI (`System.Management`), sessões WTS, programas pelo registro, rede, volumes | 2 |
 | `HelpDesk.Agent.Diagnostics` | Execução do terminal remoto: processo PowerShell/CMD num Job Object (`KILL_ON_JOB_CLOSE`), saída decodificada pela code page OEM. A orquestração (trava local, limites, lotes) fica em `TerminalRemoto`, no Communication | 3 |
 | `HelpDesk.Agent.SessionHelper` | Processo na sessão do usuário, iniciado como `JpHelpDesk.Agent.exe sessao-helper <pipe>` (mesmo binário): captura DXGI, H.264 pelo Media Foundation e Named Pipe protegido (ACL do usuário, instância única, PID conferido). Não acessa a rede (ADR-015) | 4 |
+| `HelpDesk.Agent.RemoteAccess` | No serviço: pedido de aceite (`WTSSendMessage`), início do helper na sessão do usuário, conexão WebRTC (SIPSorcery) com o navegador e repasse dos quadros H.264 do helper. O helper ganha a barra visível (Win32) na parte 2 (ADR-016) | 4 |
 
 Os projetos das fases futuras só serão criados quando houver funcionalidade real para eles
 (regra "não criar funcionalidades simuladas").

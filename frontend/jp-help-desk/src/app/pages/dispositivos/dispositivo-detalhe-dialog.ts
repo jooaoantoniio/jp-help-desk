@@ -9,6 +9,7 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { ACAO_AUDITORIA_LABEL, Dispositivo } from '../../models/dispositivo';
 import { DispositivoService } from '../../services/dispositivo.service';
 import { mensagemErro } from '../../services/erro-api';
+import { AcessoRemotoDispositivo } from './acesso-remoto-dispositivo';
 import { InventarioDispositivo } from './inventario-dispositivo';
 import { TerminalDispositivo } from './terminal-dispositivo';
 
@@ -30,6 +31,7 @@ export interface DispositivoDetalheDados {
     MatTabsModule,
     InventarioDispositivo,
     TerminalDispositivo,
+    AcessoRemotoDispositivo,
   ],
   template: `
     <h2 mat-dialog-title>{{ d.hostname }}</h2>
@@ -72,6 +74,13 @@ export interface DispositivoDetalheDados {
           <!-- Conteúdo só ao abrir a aba: não consulta permissão/histórico de quem nem olhou o terminal. -->
           <ng-template matTabContent>
             <app-terminal-dispositivo [dispositivo]="d" />
+          </ng-template>
+        </mat-tab>
+
+        <mat-tab label="Acesso remoto">
+          <!-- Só ao abrir a aba: o cliente SignalR é baixado e o hub conectado apenas por quem vai usar. -->
+          <ng-template matTabContent>
+            <app-acesso-remoto-dispositivo [dispositivo]="d" />
           </ng-template>
         </mat-tab>
 

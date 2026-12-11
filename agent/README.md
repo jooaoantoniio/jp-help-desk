@@ -64,15 +64,26 @@ Os comandos rodam como **SYSTEM**:
 Cada comando fica no Event Log (Application, fonte "JP Help Desk Agent") e no log local, com id, shell e texto no
 início e status no fim. Regras e limitações: [ADR-014](../docs/remote-management/decisoes.md).
 
-## Acesso remoto (Fase 4, em andamento)
+## Acesso remoto (Fase 4, em andamento: visualização pronta, controle na parte 3)
 
 O serviço roda na sessão 0, que não tem tela. Para ver e controlar a tela do usuário, o serviço inicia o próprio
 executável na sessão do usuário: `JpHelpDesk.Agent.exe sessao-helper <pipe>`. Esse processo captura a tela, codifica
 em H.264 e entrega os quadros ao serviço por um Named Pipe protegido. Ele **não acessa a rede** e não deve ser
 executado à mão: sem o serviço do outro lado do pipe, ele encerra em 10 s.
 
+Como funciona hoje (assistido):
+
+1. O técnico pede pela aba "Acesso remoto" com um motivo.
+2. O serviço pergunta ao usuário logado por uma janela do Windows (Sim/Não, padrão Não). Sem resposta em 60 s, o
+   pedido é negado. Sem usuário logado, é recusado.
+3. Com "Sim", o serviço inicia o helper. O helper abre a barra no alto da tela ("Acesso remoto: <técnico> está vendo
+   esta tela" e o botão "Encerrar") **antes** do primeiro quadro. Se a barra não abrir, nada é transmitido.
+4. O vídeo vai por WebRTC direto ao navegador do técnico (ou pelo TURN). A API só repassa a sinalização.
+5. O fim pode vir do técnico, da barra, do navegador fechado ou da queda da conexão. A barra some e tudo fica no
+   Event Log, no log local e na auditoria do servidor.
+
 Modelo de acesso (aceite do usuário ou trava local + permissão, barra sempre visível) e detalhes técnicos:
-[ADR-015](../docs/remote-management/decisoes.md).
+[ADR-015 e ADR-016](../docs/remote-management/decisoes.md).
 
 ## Rodar em desenvolvimento (sem administrador)
 

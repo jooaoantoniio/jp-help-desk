@@ -1,0 +1,286 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using JpHelpDesk.Api.Services.Agentes;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.Options;
+
+namespace JpHelpDesk.Api.Tests.Integracao;
+
+/// <summary>
+/// Remote Management, Fase 4: acesso remoto assistido. Sinalização WebRTC entre o navegador do técnico (hub
+/// /hubs/acesso-remoto, token na query) e o agente (hub /hubs/agentes, simulado com <see cref="AgenteDeTeste"/>),
+/// estados da sessão, uma por vez, quedas e auditoria. O ciclo com o AgenteRuntime real está em AgenteRealTests.
+/// </summary>
+public class AcessoRemotoTests(ApiFactory api)
+{
+    /// <summary>Agente conectado que guarda tudo o que o servidor mandar sobre sessões.</summary>
+    private sealed class AgenteEscutando
+    {
+        public required AgenteDeTeste Agente { get; init; }
+        public required HubConnection Conexao { get; init; }
+        public ConcurrentQueue<JsonElement> Pedidos { get; } = new();
+        public ConcurrentQueue<JsonElement> Sinais { get; } = new();
+        public ConcurrentQueue<Guid> Encerramentos { get; } = new();
+
+        public Task AtualizarAsync(Guid sessaoId, string status, string? mensagem = null) =>
+            Conexao.InvokeAsync("AtualizarSessaoRemota", new { sessaoId, status, mensagem, usuarioLocal = @"EMPRESA\joao" });
+
+        public Task SinalAsync(Guid sessaoId, string tipo, string? sdp = null, string? candidato = null) =>
+            Conexao.InvokeAsync("EnviarSinalSessaoRemota", new { sessaoId, tipo, sdp, candidato, sdpMid = "0", sdpMLineIndex = 0 });
+    }
+
+    private async Task<AgenteEscutando> AgenteAsync()
+    {
+        var agente = await new AgenteDeTeste(api).RegistrarComTokenNovoAsync();
+        var conexao = await agente.ConectarComTerminalAsync(liberado: false);
+        var escutando = new AgenteEscutando { Agente = agente, Conexao = conexao };
+        conexao.On<JsonElement>("IniciarSessaoRemota", p => escutando.Pedidos.Enqueue(p));
+        conexao.On<JsonElement>("SinalSessaoRemota", s => escutando.Sinais.Enqueue(s));
+        conexao.On<Guid>("EncerrarSessaoRemota", id => escutando.Encerramentos.Enqueue(id));
+
+        // O servidor só considera online depois do OnConnectedAsync (o StartAsync volta antes).
+        await Esperar.AteAsync(async () => (await agente.ObterComoEquipeAsync()).GetProperty("online").GetBoolean());
+        return escutando;
+    }
+
+    private Task<TecnicoAcessoRemoto> TecnicoAsync(string? email = null) =>
+        TecnicoAcessoRemoto.ConectarAsync(api, email ?? ApiFactory.Tecnico);
+
+    private static Guid Id(JsonElement iniciada) => iniciada.GetProperty("sessao").GetProperty("id").GetGuid();
+
+    // ---------- Fluxo completo ----------
+
+    [Fact]
+    public async Task Sessao_aceita_troca_sinais_fica_ativa_e_o_tecnico_encerra_com_tudo_registrado()
+    {
+        var a = await AgenteAsync();
+        await using var _ = a.Agente;
+        await using var tecnico = await TecnicoAsync();
+
+        var iniciada = await tecnico.IniciarAsync(a.Agente.DispositivoId);
+        var sessaoId = Id(iniciada);
+        Assert.Equal("SOLICITADA", iniciada.GetProperty("sessao").GetProperty("status").GetString());
+        Assert.Equal("ASSISTIDO", iniciada.GetProperty("sessao").GetProperty("modo").GetString());
+        Assert.Equal(0, iniciada.GetProperty("servidoresIce").GetArrayLength()); // sem STUN/TURN configurado nos testes
+
+        // O agente recebe quem pediu e o motivo (para mostrar ao usuário).
+        await Esperar.AteAsync(() => Task.FromResult(!a.Pedidos.IsEmpty));
+        var pedido = a.Pedidos.Single();
+        Assert.Equal(sessaoId, pedido.GetProperty("sessaoId").GetGuid());
+        Assert.Equal("Técnico de Suporte", pedido.GetProperty("nomeTecnico").GetString());
+        Assert.Equal("Chamado #7: tela azul", pedido.GetProperty("motivo").GetString());
+
+        await a.AtualizarAsync(sessaoId, "AGUARDANDO_ACEITE");
+        Assert.Equal(@"EMPRESA\joao", (await tecnico.EsperarStatusAsync("AGUARDANDO_ACEITE")).GetProperty("usuarioLocal").GetString());
+
+        await a.AtualizarAsync(sessaoId, "CONECTANDO");
+        Assert.NotEqual(JsonValueKind.Null, (await tecnico.EsperarStatusAsync("CONECTANDO")).GetProperty("aceitaEm").ValueKind);
+
+        // Sinalização nos dois sentidos, só entre os donos da sessão.
+        await a.SinalAsync(sessaoId, "offer", sdp: "v=0 oferta");
+        await a.SinalAsync(sessaoId, "candidate", candidato: "candidate:1 1 udp 2122260223 10.0.0.5 50000 typ host");
+        await Esperar.AteAsync(() => Task.FromResult(tecnico.Sinais.Count == 2));
+        Assert.Equal("v=0 oferta", tecnico.Sinais.First().GetProperty("sdp").GetString());
+
+        await tecnico.Conexao.InvokeAsync("EnviarSinal", new { sessaoId, tipo = "answer", sdp = "v=0 resposta" });
+        await tecnico.Conexao.InvokeAsync("EnviarSinal", new { sessaoId, tipo = "candidate", candidato = "candidate:2 1 udp 1 10.0.0.9 6000 typ host", sdpMid = "0", sdpMLineIndex = 0 });
+        await Esperar.AteAsync(() => Task.FromResult(a.Sinais.Count == 2));
+        Assert.Equal("answer", a.Sinais.First().GetProperty("tipo").GetString());
+        Assert.Equal("v=0 resposta", a.Sinais.First().GetProperty("sdp").GetString());
+        Assert.Equal("0", a.Sinais.Last().GetProperty("sdpMid").GetString());
+
+        await a.AtualizarAsync(sessaoId, "ATIVA");
+        await tecnico.EsperarStatusAsync("ATIVA");
+
+        await tecnico.Conexao.InvokeAsync("EncerrarSessao", sessaoId);
+        var encerrada = await tecnico.EsperarStatusAsync("ENCERRADA");
+        Assert.Equal("Técnico de Suporte", encerrada.GetProperty("encerradaPor").GetProperty("nome").GetString());
+        await Esperar.AteAsync(() => Task.FromResult(a.Encerramentos.Contains(sessaoId)));
+
+        // Aviso atrasado do agente não reabre a sessão.
+        await a.AtualizarAsync(sessaoId, "ATIVA");
+
+        var historico = await Historico(a.Agente);
+        var registro = historico.Single(s => s.GetProperty("id").GetGuid() == sessaoId);
+        Assert.Equal("ENCERRADA", registro.GetProperty("status").GetString());
+        Assert.Equal(@"EMPRESA\joao", registro.GetProperty("usuarioLocal").GetString());
+        Assert.NotEqual(JsonValueKind.Null, registro.GetProperty("iniciadaEm").ValueKind);
+        Assert.NotEqual(JsonValueKind.Null, registro.GetProperty("encerradaEm").ValueKind);
+
+        var acoes = (await AuditoriaAsync(a.Agente)).Select(e => e.GetProperty("acao").GetString()).ToList();
+        Assert.Contains("SESSAO_REMOTA_SOLICITADA", acoes);
+        Assert.Contains("SESSAO_REMOTA_ACEITA", acoes);
+        Assert.Contains("SESSAO_REMOTA_ENCERRADA", acoes);
+    }
+
+    [Fact]
+    public async Task Usuario_que_nega_recusa_a_sessao_e_a_recusa_fica_na_auditoria()
+    {
+        var a = await AgenteAsync();
+        await using var _ = a.Agente;
+        await using var tecnico = await TecnicoAsync();
+        var sessaoId = Id(await tecnico.IniciarAsync(a.Agente.DispositivoId));
+
+        await a.AtualizarAsync(sessaoId, "AGUARDANDO_ACEITE");
+        await a.AtualizarAsync(sessaoId, "RECUSADA", @"EMPRESA\joao negou o acesso.");
+
+        var recusada = await tecnico.EsperarStatusAsync("RECUSADA");
+        Assert.Equal(@"EMPRESA\joao negou o acesso.", recusada.GetProperty("mensagem").GetString());
+        Assert.Contains(await AuditoriaAsync(a.Agente), e => e.GetProperty("acao").GetString() == "SESSAO_REMOTA_RECUSADA");
+
+        // O computador fica livre para um novo pedido.
+        Assert.NotEqual(sessaoId, Id(await tecnico.IniciarAsync(a.Agente.DispositivoId)));
+    }
+
+    // ---------- Regras ----------
+
+    [Fact]
+    public async Task Uma_sessao_por_vez_e_computador_offline_sao_recusados()
+    {
+        var a = await AgenteAsync();
+        await using var _ = a.Agente;
+        await using var tecnico = await TecnicoAsync();
+        await using var outro = await TecnicoAsync(ApiFactory.Admin);
+        await tecnico.IniciarAsync(a.Agente.DispositivoId);
+
+        var ocupado = await Assert.ThrowsAsync<HubException>(() => outro.IniciarAsync(a.Agente.DispositivoId));
+        Assert.Contains("Já existe uma sessão", ocupado.Message);
+
+        await using var desligado = await new AgenteDeTeste(api).RegistrarComTokenNovoAsync();
+        var offline = await Assert.ThrowsAsync<HubException>(() => tecnico.IniciarAsync(desligado.DispositivoId));
+        Assert.Contains("offline", offline.Message);
+
+        var semMotivo = await Assert.ThrowsAsync<HubException>(() => tecnico.IniciarAsync(desligado.DispositivoId, "ok"));
+        Assert.Contains("motivo", semMotivo.Message);
+    }
+
+    [Fact]
+    public async Task Usuario_comum_nao_entra_no_hub_e_token_na_url_so_vale_no_hub()
+    {
+        var (_, email) = await api.CriarUsuarioAsync("USUARIO");
+        await Assert.ThrowsAnyAsync<Exception>(() => TecnicoAcessoRemoto.ConectarAsync(api, email));
+
+        // Fora do hub, ?access_token= é ignorado (tokens em URL acabam em logs).
+        var token = await api.LoginAsync(ApiFactory.Tecnico);
+        var semCabecalho = api.CreateClient();
+        var resposta = await semCabecalho.GetAsync($"/api/dispositivos?access_token={Uri.EscapeDataString(token)}");
+        Assert.Equal(HttpStatusCode.Unauthorized, resposta.StatusCode);
+    }
+
+    [Fact]
+    public async Task Ninguem_mexe_na_sessao_dos_outros()
+    {
+        var a = await AgenteAsync();
+        await using var _ = a.Agente;
+        await using var tecnico = await TecnicoAsync();
+        await using var intruso = await TecnicoAsync(ApiFactory.Admin);
+        await using var outraAba = await TecnicoAsync(); // mesmo técnico, outra conexão
+        var sessaoId = Id(await tecnico.IniciarAsync(a.Agente.DispositivoId));
+
+        // Outro técnico — nem o mesmo técnico em outra aba — injeta sinais ou encerra.
+        foreach (var alheio in new[] { intruso, outraAba })
+        {
+            await Assert.ThrowsAsync<HubException>(() => alheio.Conexao.InvokeAsync("EnviarSinal", new { sessaoId, tipo = "answer", sdp = "x" }));
+            await Assert.ThrowsAsync<HubException>(() => alheio.Conexao.InvokeAsync("EncerrarSessao", sessaoId));
+        }
+
+        // O navegador não manda oferta; o agente não manda resposta.
+        await Assert.ThrowsAsync<HubException>(() => tecnico.Conexao.InvokeAsync("EnviarSinal", new { sessaoId, tipo = "offer", sdp = "x" }));
+        await Assert.ThrowsAsync<HubException>(() => a.SinalAsync(sessaoId, "answer", sdp: "x"));
+
+        // Agente de outro computador não atualiza a sessão.
+        var outroAgente = await AgenteAsync();
+        await using var __ = outroAgente.Agente;
+        await Assert.ThrowsAsync<HubException>(() => outroAgente.AtualizarAsync(sessaoId, "ATIVA"));
+        await Assert.ThrowsAsync<HubException>(() => outroAgente.SinalAsync(sessaoId, "offer", sdp: "x"));
+
+        Assert.Empty(a.Sinais);
+        Assert.Empty(tecnico.Sinais);
+    }
+
+    // ---------- Quedas ----------
+
+    [Fact]
+    public async Task Tecnico_que_fecha_a_tela_interrompe_a_sessao_e_o_agente_e_avisado()
+    {
+        var a = await AgenteAsync();
+        await using var _ = a.Agente;
+        var tecnico = await TecnicoAsync();
+        var sessaoId = Id(await tecnico.IniciarAsync(a.Agente.DispositivoId));
+        await a.AtualizarAsync(sessaoId, "ATIVA");
+
+        await tecnico.DisposeAsync();
+
+        await Esperar.AteAsync(() => Task.FromResult(a.Encerramentos.Contains(sessaoId)));
+        var registro = (await Historico(a.Agente)).Single(s => s.GetProperty("id").GetGuid() == sessaoId);
+        Assert.Equal("INTERROMPIDA", registro.GetProperty("status").GetString());
+        Assert.Contains("técnico", registro.GetProperty("mensagem").GetString());
+    }
+
+    [Fact]
+    public async Task Agente_que_cai_interrompe_a_sessao_e_o_tecnico_e_avisado()
+    {
+        var a = await AgenteAsync();
+        await using var _ = a.Agente;
+        await using var tecnico = await TecnicoAsync();
+        var sessaoId = Id(await tecnico.IniciarAsync(a.Agente.DispositivoId));
+
+        await a.Conexao.StopAsync();
+
+        var interrompida = await tecnico.EsperarStatusAsync("INTERROMPIDA");
+        Assert.Equal(sessaoId, interrompida.GetProperty("id").GetGuid());
+        Assert.Contains("computador caiu", interrompida.GetProperty("mensagem").GetString());
+    }
+
+    // ---------- TURN ----------
+
+    [Fact]
+    public void Credencial_TURN_e_temporaria_e_assinada_com_o_segredo_do_coturn()
+    {
+        var agora = new DateTimeOffset(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
+        var opcoes = Options.Create(new AcessoRemotoOptions
+        {
+            Stun = ["stun:turn.empresa.com:3478"],
+            Turn = new() { Urls = ["turn:turn.empresa.com:3478?transport=udp"], SegredoCompartilhado = "segredo-de-teste", ValidadeMinutos = 10 }
+        });
+        var sessao = Guid.Parse("0193b0a0-0000-7000-8000-000000000001");
+
+        var servidores = new ServidoresIce(opcoes, new RelogioFixo(agora)).Para(sessao);
+
+        Assert.Equal(2, servidores.Count);
+        Assert.Null(servidores[0].Credencial);
+        var turn = servidores[1];
+        Assert.Equal($"{agora.AddMinutes(10).ToUnixTimeSeconds()}:{sessao:N}", turn.Usuario);
+        // Mesmo cálculo do coturn (use-auth-secret): Base64(HMAC-SHA1(segredo, usuário)).
+        Assert.Equal(Convert.ToBase64String(System.Security.Cryptography.HMACSHA1.HashData(
+            "segredo-de-teste"u8.ToArray(), System.Text.Encoding.UTF8.GetBytes(turn.Usuario!))), turn.Credencial);
+        Assert.DoesNotContain("segredo-de-teste", turn.Credencial);
+    }
+
+    [Fact]
+    public void Sem_segredo_o_TURN_nao_e_oferecido()
+    {
+        var opcoes = Options.Create(new AcessoRemotoOptions { Turn = new() { Urls = ["turn:x:3478"] } });
+
+        Assert.Empty(new ServidoresIce(opcoes, TimeProvider.System).Para(Guid.NewGuid()));
+    }
+
+    // ---------- Apoio ----------
+
+    private async Task<List<JsonElement>> Historico(AgenteDeTeste agente)
+    {
+        var tecnico = await api.ClienteComoAsync(ApiFactory.Tecnico);
+        var corpo = await (await tecnico.GetAsync($"/api/dispositivos/{agente.DispositivoId}/sessoes-remotas")).EsperarAsync(HttpStatusCode.OK);
+        return [.. corpo.GetProperty("itens").EnumerateArray()];
+    }
+
+    private async Task<List<JsonElement>> AuditoriaAsync(AgenteDeTeste agente)
+    {
+        var admin = await api.ClienteComoAsync(ApiFactory.Admin);
+        var corpo = await admin.GetFromJsonAsync<JsonElement>($"/api/dispositivos/auditoria?dispositivoId={agente.DispositivoId}&tamanhoPagina=50");
+        return [.. corpo.GetProperty("itens").EnumerateArray()];
+    }
+}

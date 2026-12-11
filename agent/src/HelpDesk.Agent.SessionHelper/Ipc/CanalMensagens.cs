@@ -12,6 +12,8 @@ public enum TipoMensagem : byte
     QuadroVideo = 2,
     /// <summary>Falha no helper (texto UTF-8). O serviço registra no log.</summary>
     Erro = 3,
+    /// <summary>O usuário da máquina clicou "Encerrar" na barra: o helper parou de transmitir e vai sair.</summary>
+    EncerradoPeloUsuario = 4,
 
     // Serviço → helper
     /// <summary>Começar a transmitir com os parâmetros dados (JSON, <see cref="ParametrosTransmissao"/>).</summary>

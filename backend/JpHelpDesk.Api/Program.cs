@@ -76,6 +76,10 @@ builder.Services.AddScoped<IInventarioService, InventarioService>();
 builder.Services.AddScoped<IComandoRepository, ComandoRepository>();
 builder.Services.AddScoped<IPermissaoTerminalService, PermissaoTerminalService>();
 builder.Services.AddScoped<IComandoRemotoService, ComandoRemotoService>();
+builder.Services.Configure<AcessoRemotoOptions>(builder.Configuration.GetSection(AcessoRemotoOptions.Secao));
+builder.Services.AddSingleton<ServidoresIce>();
+builder.Services.AddScoped<ISessaoRemotaRepository, SessaoRemotaRepository>();
+builder.Services.AddScoped<ISessaoRemotaService, SessaoRemotaService>();
 builder.Services.AddSignalR(options =>
     {
         // O agente envia ping a cada 15 s; sem nenhuma mensagem em 30 s a conexão é dada como caída
@@ -168,5 +172,13 @@ app.MapControllers();
 // de fallback para long polling/SSE (menos superfície exposta).
 app.MapHub<AgentesHub>(AgentesHub.Rota, options =>
     options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets);
+
+// Acesso remoto do técnico (navegador): sinalização WebRTC. Também só WebSocket. Quando o token do usuário expira,
+// a conexão fecha (e a sessão remota termina): ninguém continua vendo uma tela com uma credencial vencida.
+app.MapHub<AcessoRemotoHub>(AcessoRemotoHub.Rota, options =>
+{
+    options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets;
+    options.CloseOnAuthenticationExpiration = true;
+});
 
 app.Run();

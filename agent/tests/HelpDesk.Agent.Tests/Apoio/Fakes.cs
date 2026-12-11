@@ -216,3 +216,55 @@ internal sealed class RelogioManual : TimeProvider
         }
     }
 }
+
+/// <summary>Espera uma condição ficar verdadeira (eventos de outras threads), com limite.</summary>
+internal static class Esperar
+{
+    public static async Task AteAsync(Func<bool> condicao, TimeSpan limite)
+    {
+        var fim = DateTime.UtcNow + limite;
+        while (!condicao())
+        {
+            if (DateTime.UtcNow > fim)
+            {
+                throw new TimeoutException($"Condição não ficou verdadeira em {limite.TotalSeconds} s.");
+            }
+            await Task.Delay(20);
+        }
+    }
+}
+
+/// <summary>Acesso remoto que só registra o que recebeu (os testes do runtime não abrem helper nem WebRTC).</summary>
+internal sealed class AcessoRemotoDeTeste : IAcessoRemoto
+{
+    public System.Collections.Concurrent.ConcurrentQueue<object> Recebidos { get; } = new();
+
+    public void Receber(SessaoRemotaAgente sessao, ICanalSessoes canal, CancellationToken conexao) => Recebidos.Enqueue(sessao);
+
+    public void ReceberSinal(SinalSessaoRemota sinal) => Recebidos.Enqueue(sinal);
+
+    public void Encerrar(Guid sessaoId) => Recebidos.Enqueue(sessaoId);
+
+    public Task AguardarAsync() => Task.CompletedTask;
+}
+
+/// <summary>Canal de sessões que guarda as atualizações e sinais enviados ao "servidor".</summary>
+internal sealed class CanalSessoesDeTeste : ICanalSessoes
+{
+    public System.Collections.Concurrent.ConcurrentQueue<AtualizacaoSessaoAgente> Atualizacoes { get; } = new();
+    public System.Collections.Concurrent.ConcurrentQueue<SinalSessaoRemota> Sinais { get; } = new();
+
+    public Task AtualizarAsync(AtualizacaoSessaoAgente atualizacao, CancellationToken ct)
+    {
+        Atualizacoes.Enqueue(atualizacao);
+        return Task.CompletedTask;
+    }
+
+    public Task EnviarSinalAsync(SinalSessaoRemota sinal, CancellationToken ct)
+    {
+        Sinais.Enqueue(sinal);
+        return Task.CompletedTask;
+    }
+
+    public IReadOnlyList<string> Status => [.. Atualizacoes.Select(a => a.Status)];
+}

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -10,6 +11,7 @@ using HelpDesk.Agent.Core.Identidade;
 using HelpDesk.Agent.Core.Sistema;
 using JpHelpDesk.Api.Services.Agentes;
 using Microsoft.AspNetCore.Http.Connections.Client;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -138,6 +140,45 @@ public class AgenteRealTests(ApiFactory api)
         await Esperar.AteAsync(() => Task.FromResult(agente.Runtime.InventariosEnviados == 2));
         await Esperar.AteAsync(async () =>
             (await agente.EsperarInventarioAsync()).GetProperty("softwares")[0].GetProperty("nome").GetString() == "Visual Studio Code 2");
+    }
+
+    // ---------- Acesso remoto (Fase 4) ----------
+
+    [Fact]
+    public async Task Sinalizacao_do_acesso_remoto_passa_entre_o_navegador_e_o_agente_real_nos_dois_sentidos()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api);
+        await agente.EsperarSituacaoAsync(SituacaoAgente.Conectado);
+        await Esperar.AteAsync(async () => (await agente.ObterComoEquipeAsync()).GetProperty("online").GetBoolean());
+        await using var tecnico = await TecnicoAcessoRemoto.ConectarAsync(api, ApiFactory.Tecnico);
+
+        var iniciada = await tecnico.IniciarAsync(agente.Runtime.DispositivoId!.Value, "Contrato do acesso remoto");
+        var sessaoId = iniciada.GetProperty("sessao").GetProperty("id").GetGuid();
+
+        // O pedido chega ao runtime real com os campos do contrato.
+        await Esperar.AteAsync(() => Task.FromResult(agente.AcessoRemoto.Pedido is not null));
+        Assert.Equal(new SessaoRemotaAgente(sessaoId, "Técnico de Suporte", "Contrato do acesso remoto", []),
+            agente.AcessoRemoto.Pedido! with { ServidoresIce = [] });
+
+        // Agente → navegador: estados e oferta.
+        await tecnico.EsperarStatusAsync("CONECTANDO");
+        await Esperar.AteAsync(() => Task.FromResult(tecnico.Sinais.Any(s => s.GetProperty("tipo").GetString() == "offer")));
+        Assert.Equal("v=0 oferta-do-agente", tecnico.Sinais.First().GetProperty("sdp").GetString());
+        Assert.Equal(@"EMPRESA\joao", tecnico.Atualizacoes.Last().GetProperty("usuarioLocal").GetString());
+
+        // Navegador → agente: resposta e candidato.
+        await tecnico.Conexao.InvokeAsync("EnviarSinal", new { sessaoId, tipo = "answer", sdp = "v=0 resposta" });
+        await tecnico.Conexao.InvokeAsync("EnviarSinal", new { sessaoId, tipo = "candidate", candidato = "candidate:9 1 udp 1 10.0.0.9 6000 typ host", sdpMid = "0", sdpMLineIndex = 0 });
+        await Esperar.AteAsync(() => Task.FromResult(agente.AcessoRemoto.Sinais.Count == 2));
+        Assert.Equal(new SinalSessaoRemota(sessaoId, TiposSinal.Resposta, "v=0 resposta", null, null, null), agente.AcessoRemoto.Sinais.First());
+        Assert.Equal(new SinalSessaoRemota(sessaoId, TiposSinal.Candidato, null, "candidate:9 1 udp 1 10.0.0.9 6000 typ host", "0", 0),
+            agente.AcessoRemoto.Sinais.Last());
+        await tecnico.EsperarStatusAsync("ATIVA");
+
+        // Encerrar no navegador chega ao agente, que confirma.
+        await tecnico.Conexao.InvokeAsync("EncerrarSessao", sessaoId);
+        await Esperar.AteAsync(() => Task.FromResult(agente.AcessoRemoto.Encerradas.Contains(sessaoId)));
+        Assert.Equal("ENCERRADA", (await tecnico.EsperarStatusAsync("ENCERRADA")).GetProperty("status").GetString());
     }
 
     // ---------- Terminal remoto (Fase 3) ----------
@@ -274,12 +315,13 @@ public class AgenteRealTests(ApiFactory api)
                     AtrasoMaximoReconexaoSegundos = 0.5
                 },
                 Configuracao, Estado, new ProvedorChaveMemoria(), new SistemaFixo(), Coletor,
-                new TerminalRemoto(Configuracao, Processo, TimeProvider.System, NullLogger<TerminalRemoto>.Instance), Logs,
+                new TerminalRemoto(Configuracao, Processo, TimeProvider.System, NullLogger<TerminalRemoto>.Instance), AcessoRemoto, Logs,
                 new TransporteTestServer(api), TimeProvider.System, NullLogger<AgenteRuntime>.Instance);
             Runtime.SituacaoAlterada += s => { lock (_historico) { _historico.Add(s); } };
         }
 
         public AgenteRuntime Runtime { get; }
+        public AcessoRemotoRoteirizado AcessoRemoto { get; } = new();
         public ConfiguracaoFixa Configuracao { get; }
         public EstadoMemoria Estado { get; } = new();
         public FilaLogsRemotos Logs { get; } = new();
@@ -452,6 +494,47 @@ public class AgenteRealTests(ApiFactory api)
 
             return null;
         }
+    }
+
+    /// <summary>
+    /// Acesso remoto do agente sem tela nem WebRTC: segue o roteiro do agente real pelo canal real do runtime
+    /// (aguardando aceite → conectando → oferta; resposta → ativa; encerrar → encerrada).
+    /// </summary>
+    private sealed class AcessoRemotoRoteirizado : IAcessoRemoto
+    {
+        private ICanalSessoes? _canal;
+
+        public SessaoRemotaAgente? Pedido { get; private set; }
+        public ConcurrentQueue<SinalSessaoRemota> Sinais { get; } = new();
+        public ConcurrentQueue<Guid> Encerradas { get; } = new();
+
+        public void Receber(SessaoRemotaAgente sessao, ICanalSessoes canal, CancellationToken conexao)
+        {
+            (Pedido, _canal) = (sessao, canal);
+            _ = Task.Run(async () =>
+            {
+                await canal.AtualizarAsync(new AtualizacaoSessaoAgente(sessao.SessaoId, StatusSessaoAgente.AguardandoAceite, null, @"EMPRESA\joao"), conexao);
+                await canal.AtualizarAsync(new AtualizacaoSessaoAgente(sessao.SessaoId, StatusSessaoAgente.Conectando, null, @"EMPRESA\joao"), conexao);
+                await canal.EnviarSinalAsync(new SinalSessaoRemota(sessao.SessaoId, TiposSinal.Oferta, "v=0 oferta-do-agente", null, null, null), conexao);
+            }, CancellationToken.None);
+        }
+
+        public void ReceberSinal(SinalSessaoRemota sinal)
+        {
+            Sinais.Enqueue(sinal);
+            if (sinal.Tipo == TiposSinal.Resposta)
+            {
+                _ = _canal!.AtualizarAsync(new AtualizacaoSessaoAgente(sinal.SessaoId, StatusSessaoAgente.Ativa, null, null), CancellationToken.None);
+            }
+        }
+
+        public void Encerrar(Guid sessaoId)
+        {
+            Encerradas.Enqueue(sessaoId);
+            _ = _canal!.AtualizarAsync(new AtualizacaoSessaoAgente(sessaoId, StatusSessaoAgente.Encerrada, "Encerrada pelo técnico.", null), CancellationToken.None);
+        }
+
+        public Task AguardarAsync() => Task.CompletedTask;
     }
 
     private sealed class SistemaFixo : IInformacoesSistema

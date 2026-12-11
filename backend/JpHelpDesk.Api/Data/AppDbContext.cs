@@ -20,6 +20,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<InventarioDispositivo> InventariosDispositivo => Set<InventarioDispositivo>();
     public DbSet<ComandoRemoto> ComandosRemotos => Set<ComandoRemoto>();
     public DbSet<SaidaComando> SaidasComando => Set<SaidaComando>();
+    public DbSet<SessaoRemota> SessoesRemotas => Set<SessaoRemota>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -44,5 +45,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             .HaveConversion<UpperSnakeCaseEnumConverter<StatusComando>>().HaveMaxLength(20);
         configurationBuilder.Properties<FluxoSaida>()
             .HaveConversion<UpperSnakeCaseEnumConverter<FluxoSaida>>().HaveMaxLength(10);
+        configurationBuilder.Properties<ModoSessaoRemota>()
+            .HaveConversion<UpperSnakeCaseEnumConverter<ModoSessaoRemota>>().HaveMaxLength(20);
+        configurationBuilder.Properties<StatusSessaoRemota>()
+            .HaveConversion<UpperSnakeCaseEnumConverter<StatusSessaoRemota>>().HaveMaxLength(20);
     }
 }

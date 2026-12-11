@@ -6,6 +6,8 @@
     <IsPackable>false</IsPackable>
     <OutputType>Exe</OutputType>
     <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+    <!-- LibraryImport (P/Invoke gerado) nos testes que inspecionam janelas Win32 de verdade. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

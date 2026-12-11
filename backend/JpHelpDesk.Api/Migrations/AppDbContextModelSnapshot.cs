@@ -544,6 +544,87 @@ namespace JpHelpDesk.Api.Migrations
                     b.ToTable("SaidasComando", (string)null);
                 });
 
+            modelBuilder.Entity("JpHelpDesk.Api.Models.SessaoRemota", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("AceitaEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ConexaoAgenteId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("ConexaoTecnicoId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("DispositivoId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("EncerradaEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("EncerradaPorId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("IniciadaEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Ip")
+                        .HasMaxLength(45)
+                        .HasColumnType("nvarchar(45)");
+
+                    b.Property<string>("Mensagem")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Modo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset>("SolicitadaEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("UsuarioId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UsuarioLocal")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConexaoAgenteId");
+
+                    b.HasIndex("ConexaoTecnicoId");
+
+                    b.HasIndex("DispositivoId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_SessoesRemotas_DispositivoId_EmAndamento")
+                        .HasFilter("[Status] IN ('SOLICITADA', 'AGUARDANDO_ACEITE', 'CONECTANDO', 'ATIVA')");
+
+                    b.HasIndex("EncerradaPorId");
+
+                    b.HasIndex("UsuarioId");
+
+                    b.HasIndex("DispositivoId", "SolicitadaEm");
+
+                    b.ToTable("SessoesRemotas", (string)null);
+                });
+
             modelBuilder.Entity("JpHelpDesk.Api.Models.TokenRegistroAgente", b =>
                 {
                     b.Property<int>("Id")
@@ -986,6 +1067,32 @@ namespace JpHelpDesk.Api.Migrations
                         .HasForeignKey("ComandoId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("JpHelpDesk.Api.Models.SessaoRemota", b =>
+                {
+                    b.HasOne("JpHelpDesk.Api.Models.Dispositivo", "Dispositivo")
+                        .WithMany()
+                        .HasForeignKey("DispositivoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("JpHelpDesk.Api.Models.Usuario", "EncerradaPor")
+                        .WithMany()
+                        .HasForeignKey("EncerradaPorId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("JpHelpDesk.Api.Models.Usuario", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Dispositivo");
+
+                    b.Navigation("EncerradaPor");
+
+                    b.Navigation("Usuario");
                 });
 
             modelBuilder.Entity("JpHelpDesk.Api.Models.TokenRegistroAgente", b =>

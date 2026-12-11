@@ -1,0 +1,84 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using HelpDesk.Agent.SessionHelper.Barra;
+
+namespace HelpDesk.Agent.Tests.SessionHelper;
+
+/// <summary>A barra de verdade (janela Win32) nesta sessão.</summary>
+public partial class BarraSessaoTests
+{
+    private static BarraSessao Abrir(Action aoEncerrar)
+    {
+        Assert.SkipWhen(Process.GetCurrentProcess().SessionId == 0, "Sessão 0 não tem área de trabalho visível.");
+        return new BarraSessao("Ana Técnica", aoEncerrar);
+    }
+
+    [Fact]
+    public void Barra_fica_visivel_por_cima_com_o_nome_do_tecnico_e_nao_fecha_por_alt_f4()
+    {
+        using var barra = Abrir(() => { });
+
+        Assert.True(IsWindowVisible(barra.Janela));
+        Assert.NotEqual(0, GetWindowLongPtrW(barra.Janela, GwlExStyle) & WsExTopmost);
+        Assert.Contains("Ana Técnica está vendo esta tela", TextosDosFilhos(barra.Janela));
+
+        // Alt+F4 / "fechar" vindo de outro programa: ignorado.
+        SendMessageW(barra.Janela, WmClose, 0, 0);
+        Assert.True(IsWindow(barra.Janela));
+        Assert.True(IsWindowVisible(barra.Janela));
+    }
+
+    [Fact]
+    public void Botao_encerrar_avisa_uma_vez_e_dispose_remove_a_janela()
+    {
+        var cliques = 0;
+        var barra = Abrir(() => Interlocked.Increment(ref cliques));
+        var janela = barra.Janela;
+        var botao = FindWindowExW(janela, 0, "Button", "Encerrar");
+        Assert.NotEqual(0, botao);
+
+        SendMessageW(botao, BmClick, 0, 0);
+        SendMessageW(botao, BmClick, 0, 0); // desabilitado após o primeiro clique
+
+        Assert.Equal(1, cliques);
+        barra.Dispose();
+        Assert.False(IsWindow(janela));
+    }
+
+    private static string TextosDosFilhos(nint janela)
+    {
+        var textos = new List<string>();
+        nint filho = 0;
+        while ((filho = FindWindowExW(janela, filho, null, null)) != 0)
+        {
+            var buffer = new char[256];
+            var n = GetWindowTextW(filho, buffer, buffer.Length);
+            textos.Add(new string(buffer, 0, n));
+        }
+        return string.Join(" | ", textos);
+    }
+
+    private const int GwlExStyle = -20;
+    private const nint WsExTopmost = 0x8;
+    private const uint WmClose = 0x10, BmClick = 0xF5;
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindowVisible(nint janela);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindow(nint janela);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetWindowLongPtrW(nint janela, int indice);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint SendMessageW(nint janela, uint mensagem, nint wParam, nint lParam);
+
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint FindWindowExW(nint pai, nint depoisDe, string? classe, string? titulo);
+
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int GetWindowTextW(nint janela, [Out] char[] texto, int maximo);
+}

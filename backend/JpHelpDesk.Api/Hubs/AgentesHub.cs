@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using JpHelpDesk.Api.DTOs.AcessoRemoto;
 using JpHelpDesk.Api.DTOs.Agentes;
 using JpHelpDesk.Api.Infrastructure.Authentication;
 using JpHelpDesk.Api.Models;
@@ -18,6 +19,7 @@ public class AgentesHub(
     IDispositivoRepository dispositivos,
     ConexoesAgentes conexoes,
     IComandoRemotoService comandos,
+    ISessaoRemotaService sessoes,
     TimeProvider timeProvider,
     ILogger<AgentesHub> logger) : Hub
 {
@@ -49,6 +51,7 @@ public class AgentesHub(
 
         // O agente encerra o comando em andamento quando perde o canal; aqui o registro acompanha.
         await comandos.InterromperDaConexaoAsync(Context.ConnectionId, CancellationToken.None);
+        await sessoes.InterromperDaConexaoAsync(Context.ConnectionId, CancellationToken.None);
         logger.LogInformation("Agente {DispositivoId} desconectado ({ConexaoId}): {Motivo}",
             id, Context.ConnectionId, exception?.Message ?? "encerramento normal");
         await base.OnDisconnectedAsync(exception);
@@ -138,6 +141,22 @@ public class AgentesHub(
     {
         Validar(finalizacao);
         await comandos.FinalizarAsync(DispositivoId(), finalizacao, Context.ConnectionAborted);
+    }
+
+    // ---------- Acesso remoto (Fase 4) ----------
+
+    /// <summary>Situação da sessão: aguardando aceite, conectando, ativa, recusada, encerrada ou falhou.</summary>
+    public async Task AtualizarSessaoRemota(AtualizacaoSessaoAgente atualizacao)
+    {
+        Validar(atualizacao);
+        await sessoes.AtualizarPeloAgenteAsync(DispositivoId(), atualizacao, Context.ConnectionAborted);
+    }
+
+    /// <summary>Oferta SDP ou candidato ICE do agente (repassado só ao técnico dono da sessão).</summary>
+    public async Task EnviarSinalSessaoRemota(SinalSessaoRequest sinal)
+    {
+        Validar(sinal);
+        await sessoes.EnviarSinalDoAgenteAsync(DispositivoId(), sinal, Context.ConnectionAborted);
     }
 
     private async Task GarantirAtivoAsync(Guid id)

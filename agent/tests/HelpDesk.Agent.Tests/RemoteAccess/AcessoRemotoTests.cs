@@ -1,0 +1,383 @@
+using System.Collections.Concurrent;
+using HelpDesk.Agent.Core.Contratos;
+using HelpDesk.Agent.RemoteAccess;
+using HelpDesk.Agent.SessionHelper;
+using HelpDesk.Agent.SessionHelper.Barra;
+using HelpDesk.Agent.SessionHelper.Captura;
+using HelpDesk.Agent.SessionHelper.Ipc;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace HelpDesk.Agent.Tests.RemoteAccess;
+
+/// <summary>
+/// Coordenador da sessão com o pipe e o laço do helper reais (no mesmo processo). Falsos: a pergunta ao usuário, a
+/// captura, o codificador, a barra e a conexão WebRTC.
+/// </summary>
+[Collection(nameof(AcessoRemotoTests))] // altera limites estáticos
+public class AcessoRemotoTests
+{
+    private static readonly TimeSpan Limite = TimeSpan.FromSeconds(10);
+    private static readonly SessaoRemotaAgente Pedido = new(Guid.NewGuid(), "Ana Técnica", "Chamado #42 — impressora", []);
+
+    // ---------- Falsos ----------
+
+    private sealed class AmbienteFalso : IAmbienteSessao
+    {
+        public SessaoUsuario? Sessao { get; set; } = new(1, @"EMPRESA\joao");
+        public RespostaAceite Resposta { get; set; } = RespostaAceite.Permitido;
+        public TaskCompletionSource? Segurar { get; set; }
+        public List<string> Perguntas { get; } = [];
+
+        public SessaoUsuario? SessaoAtiva() => Sessao;
+
+        public async Task<RespostaAceite> PerguntarAsync(int sessaoId, string titulo, string mensagem, TimeSpan limite, CancellationToken ct)
+        {
+            lock (Perguntas)
+            {
+                Perguntas.Add(mensagem);
+            }
+            if (Segurar is not null)
+            {
+                await Segurar.Task;
+            }
+            return Resposta;
+        }
+    }
+
+    private sealed class CapturaFalsa : ICapturaTela
+    {
+        private readonly byte[] _imagem = new byte[64 * 48 * 4];
+        public int Largura => 64;
+        public int Altura => 48;
+        public int Passo => 64 * 4;
+        public ReadOnlySpan<byte> Imagem => _imagem;
+
+        public bool Capturar(int esperaMs)
+        {
+            _imagem[0]++;
+            return true;
+        }
+
+        public void Dispose() { }
+    }
+
+    private sealed class CodificadorFalso(ConcurrentQueue<bool> chaves) : ICodificadorVideo
+    {
+        public byte[]? Codificar(ReadOnlySpan<byte> nv12, long horario100ns, bool forcarChave)
+        {
+            chaves.Enqueue(forcarChave);
+            return forcarChave ? [0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 1, 0, 0, 1, 0x65, 9] : [0, 0, 0, 1, 0x41, 9];
+        }
+
+        public void Dispose() { }
+    }
+
+    private sealed class BarraFalsa(Action aoEncerrar, Lancador lancador) : IBarraSessao
+    {
+        public void ClicarEncerrar() => aoEncerrar();
+        public void Dispose() => lancador.BarraAberta = false;
+    }
+
+    /// <summary>"Abre o helper": roda o HelperSessao real neste processo, conectado ao pipe que o serviço criou.</summary>
+    private sealed class Lancador : ILancadorHelper
+    {
+        public int Iniciados;
+        public volatile bool BarraAberta;
+        public BarraFalsa? Barra;
+        public ConcurrentQueue<bool> Chaves { get; } = new();
+        public Task<int>? Execucao;
+
+        public IProcessoHelper Iniciar(int sessaoId, string pipe)
+        {
+            Interlocked.Increment(ref Iniciados);
+            var recursos = new RecursosHelper(
+                () => [new MonitorSessao(0, @"\\.\DISPLAY1", 0, 0, 64, 48, true)],
+                _ => new CapturaFalsa(),
+                (_, _, _, _) => new CodificadorFalso(Chaves),
+                (_, aoEncerrar) =>
+                {
+                    BarraAberta = true;
+                    return Barra = new BarraFalsa(aoEncerrar, this);
+                },
+                TimeProvider.System);
+
+            Execucao = Task.Run(async () =>
+            {
+                await using var canal = await PipeHelper.ConectarAsync(pipe, Limite, CancellationToken.None);
+                return await new HelperSessao(canal, recursos).ExecutarAsync(CancellationToken.None);
+            });
+            return new Processo(Execucao);
+        }
+
+        private sealed class Processo(Task<int> execucao) : IProcessoHelper
+        {
+            public int Pid => Environment.ProcessId;
+            public Task<int> AguardarSaidaAsync(CancellationToken ct) => execucao.WaitAsync(ct);
+            public void Encerrar() { }
+            public void Dispose() { }
+        }
+    }
+
+    private sealed class VideoFalso : IConexaoVideo
+    {
+        public event Action<SinalSessaoRemota>? CandidatoLocal;
+        public event Action<EstadoConexaoVideo>? EstadoAlterado;
+        public event Action? QuadroChavePedido;
+
+        public ConcurrentQueue<(uint Duracao, byte[] Quadro)> Quadros { get; } = new();
+        public string? Resposta;
+        public ConcurrentQueue<string> Candidatos { get; } = new();
+        public bool Descartada;
+
+        public Task<string> CriarOfertaAsync()
+        {
+            CandidatoLocal?.Invoke(new SinalSessaoRemota(Pedido.SessaoId, TiposSinal.Candidato, null, "candidate:1 1 udp 1 10.0.0.1 5000 typ host", "0", 0));
+            return Task.FromResult("v=0 oferta");
+        }
+
+        public void AplicarResposta(string sdp)
+        {
+            if (sdp == "ruim")
+            {
+                throw new SinalInvalidoException("Resposta do navegador recusada.");
+            }
+            Resposta = sdp;
+        }
+
+        public void AdicionarCandidato(string candidato, string? sdpMid, int? sdpMLineIndex) => Candidatos.Enqueue(candidato);
+        public void EnviarQuadro(uint duracao90kHz, byte[] annexB) => Quadros.Enqueue((duracao90kHz, annexB));
+        public void Conectar() => EstadoAlterado?.Invoke(EstadoConexaoVideo.Conectada);
+        public void Fechar() => EstadoAlterado?.Invoke(EstadoConexaoVideo.Encerrada);
+        public void PedirChave() => QuadroChavePedido?.Invoke();
+        public void Dispose() => Descartada = true;
+    }
+
+    private sealed class Cenario
+    {
+        public AmbienteFalso Ambiente { get; } = new();
+        public Lancador Lancador { get; } = new();
+        public VideoFalso Video { get; } = new();
+        public CanalSessoesDeTeste Canal { get; } = new();
+        public CancellationTokenSource Conexao { get; } = new();
+        public AcessoRemoto Acesso { get; }
+
+        public Cenario() => Acesso = new AcessoRemoto(Ambiente, Lancador, (_, _) => Video, TimeProvider.System, NullLogger<AcessoRemoto>.Instance);
+
+        public void Receber(SessaoRemotaAgente? pedido = null) => Acesso.Receber(pedido ?? Pedido, Canal, Conexao.Token);
+
+        public Task EsperarStatusAsync(string status) => Esperar.AteAsync(() => Canal.Status.Contains(status), Limite);
+
+        public async Task<AtualizacaoSessaoAgente> FinalAsync()
+        {
+            await Acesso.AguardarAsync();
+            return Canal.Atualizacoes.Last();
+        }
+    }
+
+    // ---------- Recusas: nada é capturado ----------
+
+    [Fact]
+    public async Task Sem_usuario_na_tela_recusa_sem_perguntar_nem_abrir_o_helper()
+    {
+        var c = new Cenario();
+        c.Ambiente.Sessao = null;
+
+        c.Receber();
+        var final = await c.FinalAsync();
+
+        Assert.Equal(StatusSessaoAgente.Recusada, final.Status);
+        Assert.Contains("Nenhum usuário", final.Mensagem);
+        Assert.Empty(c.Ambiente.Perguntas);
+        Assert.Equal(0, c.Lancador.Iniciados);
+    }
+
+    [Theory]
+    [InlineData(RespostaAceite.Negado, "negou")]
+    [InlineData(RespostaAceite.SemResposta, "não respondeu em 60 s")]
+    public async Task Usuario_que_nega_ou_nao_responde_recusa_sem_abrir_o_helper(RespostaAceite resposta, string mensagem)
+    {
+        var c = new Cenario();
+        c.Ambiente.Resposta = resposta;
+
+        c.Receber();
+        var final = await c.FinalAsync();
+
+        Assert.Equal([StatusSessaoAgente.AguardandoAceite, StatusSessaoAgente.Recusada], c.Canal.Status);
+        Assert.Contains(mensagem, final.Mensagem);
+        Assert.Equal(@"EMPRESA\joao", final.UsuarioLocal);
+        Assert.Equal(0, c.Lancador.Iniciados);
+        Assert.Empty(c.Canal.Sinais);
+    }
+
+    [Fact]
+    public void Pedido_mostra_quem_pede_o_motivo_que_e_so_ver_a_tela_e_o_tempo_limite()
+    {
+        var texto = AcessoRemoto.TextoPedido(Pedido);
+
+        Assert.Contains("Ana Técnica", texto);
+        Assert.Contains("Chamado #42 — impressora", texto);
+        Assert.Contains("VER a tela", texto);
+        Assert.Contains("Encerrar", texto);
+        Assert.Contains("60 segundos", texto);
+    }
+
+    [Fact]
+    public async Task Segundo_pedido_durante_uma_sessao_e_recusado()
+    {
+        var c = new Cenario();
+        c.Ambiente.Segurar = new TaskCompletionSource();
+        c.Receber();
+        await c.EsperarStatusAsync(StatusSessaoAgente.AguardandoAceite);
+
+        var outro = Pedido with { SessaoId = Guid.NewGuid() };
+        c.Receber(outro);
+
+        await Esperar.AteAsync(() => c.Canal.Atualizacoes.Any(a => a.SessaoId == outro.SessaoId), Limite);
+        var recusa = c.Canal.Atualizacoes.Single(a => a.SessaoId == outro.SessaoId);
+        Assert.Equal(StatusSessaoAgente.Recusada, recusa.Status);
+        Assert.Contains("Já existe", recusa.Mensagem);
+
+        c.Ambiente.Segurar.SetResult();
+        c.Acesso.Encerrar(Pedido.SessaoId);
+        await c.FinalAsync();
+    }
+
+    // ---------- Sessão aceita ----------
+
+    [Fact]
+    public async Task Sessao_aceita_mostra_a_barra_oferece_video_repassa_quadros_e_termina_quando_o_tecnico_encerra()
+    {
+        var c = new Cenario();
+        c.Receber();
+
+        // Oferta e candidato do agente vão ao servidor.
+        await Esperar.AteAsync(() => c.Canal.Sinais.Any(s => s.Tipo == TiposSinal.Oferta), Limite);
+        Assert.Equal([StatusSessaoAgente.AguardandoAceite, StatusSessaoAgente.Conectando], c.Canal.Status);
+        Assert.Contains(c.Canal.Sinais, s => s.Tipo == TiposSinal.Candidato && s.Candidato!.StartsWith("candidate:"));
+        Assert.True(c.Lancador.BarraAberta);
+
+        // Resposta e candidato do navegador chegam à conexão.
+        c.Acesso.ReceberSinal(new SinalSessaoRemota(Pedido.SessaoId, TiposSinal.Resposta, "v=0 resposta", null, null, null));
+        c.Acesso.ReceberSinal(new SinalSessaoRemota(Pedido.SessaoId, TiposSinal.Candidato, null, "candidate:2 1 udp 1 10.0.0.2 6000 typ host", "0", 0));
+        c.Acesso.ReceberSinal(new SinalSessaoRemota(Guid.NewGuid(), TiposSinal.Candidato, null, "candidate:de-outra-sessao", "0", 0));
+        Assert.Equal("v=0 resposta", c.Video.Resposta);
+        Assert.Equal(["candidate:2 1 udp 1 10.0.0.2 6000 typ host"], c.Video.Candidatos);
+
+        c.Video.Conectar();
+        await c.EsperarStatusAsync(StatusSessaoAgente.Ativa);
+        await Esperar.AteAsync(() => c.Video.Quadros.Count >= 3, Limite);
+        Assert.Equal(3000u, c.Video.Quadros.First().Duracao); // primeiro quadro
+
+        // PLI do navegador → o helper gera um quadro-chave.
+        var chavesAntes = c.Lancador.Chaves.Count(k => k);
+        c.Video.PedirChave();
+        await Esperar.AteAsync(() => c.Lancador.Chaves.Count(k => k) > chavesAntes, Limite);
+
+        c.Acesso.Encerrar(Pedido.SessaoId);
+        var final = await c.FinalAsync();
+
+        Assert.Equal(StatusSessaoAgente.Encerrada, final.Status);
+        Assert.Equal("Encerrada pelo técnico.", final.Mensagem);
+        Assert.Equal(0, await c.Lancador.Execucao!.WaitAsync(Limite)); // helper saiu
+        Assert.False(c.Lancador.BarraAberta);
+        Assert.True(c.Video.Descartada);
+    }
+
+    [Fact]
+    public async Task Usuario_que_clica_encerrar_na_barra_termina_a_sessao()
+    {
+        var c = new Cenario();
+        c.Receber();
+        await Esperar.AteAsync(() => c.Canal.Sinais.Any(s => s.Tipo == TiposSinal.Oferta), Limite);
+        c.Video.Conectar();
+        await c.EsperarStatusAsync(StatusSessaoAgente.Ativa);
+
+        c.Lancador.Barra!.ClicarEncerrar();
+        var final = await c.FinalAsync();
+
+        Assert.Equal(StatusSessaoAgente.Encerrada, final.Status);
+        Assert.Contains(@"Encerrada por EMPRESA\joao na barra", final.Mensagem);
+        Assert.False(c.Lancador.BarraAberta);
+    }
+
+    [Fact]
+    public async Task Navegador_que_fecha_a_conexao_termina_a_sessao()
+    {
+        var c = new Cenario();
+        c.Receber();
+        await Esperar.AteAsync(() => c.Canal.Sinais.Any(s => s.Tipo == TiposSinal.Oferta), Limite);
+        c.Video.Conectar();
+        await c.EsperarStatusAsync(StatusSessaoAgente.Ativa);
+
+        c.Video.Fechar();
+        var final = await c.FinalAsync();
+
+        Assert.Equal(StatusSessaoAgente.Encerrada, final.Status);
+        Assert.Contains("navegador", final.Mensagem);
+    }
+
+    [Fact]
+    public async Task Queda_do_canal_com_o_servidor_encerra_a_sessao_e_o_helper()
+    {
+        var c = new Cenario();
+        c.Receber();
+        await Esperar.AteAsync(() => c.Canal.Sinais.Any(s => s.Tipo == TiposSinal.Oferta), Limite);
+        c.Video.Conectar();
+        await c.EsperarStatusAsync(StatusSessaoAgente.Ativa);
+
+        await c.Conexao.CancelAsync();
+        await c.Acesso.AguardarAsync();
+
+        Assert.Equal(0, await c.Lancador.Execucao!.WaitAsync(Limite));
+        Assert.False(c.Lancador.BarraAberta);
+        Assert.Equal("A conexão com o servidor caiu.", c.Canal.Atualizacoes.Last().Mensagem);
+    }
+
+    [Fact]
+    public async Task Video_que_nao_conecta_no_limite_falha_e_fecha_o_helper()
+    {
+        var anterior = AcessoRemoto.LimiteConexao;
+        AcessoRemoto.LimiteConexao = TimeSpan.FromMilliseconds(500);
+        try
+        {
+            var c = new Cenario();
+            c.Receber();
+            var final = await c.FinalAsync();
+
+            Assert.Equal(StatusSessaoAgente.Falhou, final.Status);
+            Assert.Contains("não foi estabelecida", final.Mensagem);
+            Assert.DoesNotContain(StatusSessaoAgente.Ativa, c.Canal.Status);
+            Assert.False(c.Lancador.BarraAberta);
+        }
+        finally
+        {
+            AcessoRemoto.LimiteConexao = anterior;
+        }
+    }
+
+    [Fact]
+    public async Task Resposta_SDP_invalida_encerra_a_sessao()
+    {
+        var c = new Cenario();
+        c.Receber();
+        await Esperar.AteAsync(() => c.Canal.Sinais.Any(s => s.Tipo == TiposSinal.Oferta), Limite);
+
+        c.Acesso.ReceberSinal(new SinalSessaoRemota(Pedido.SessaoId, TiposSinal.Resposta, "ruim", null, null, null));
+        var final = await c.FinalAsync();
+
+        Assert.Equal(StatusSessaoAgente.Encerrada, final.Status);
+        Assert.False(c.Lancador.BarraAberta);
+    }
+
+    [Theory]
+    [InlineData(null, 0L, 3000u)]
+    [InlineData(0L, 666_666L, 5999u)] // 1/15 s
+    [InlineData(10L, 5L, 3000u)]      // horário voltou: trata como primeiro
+    public void Horario_do_helper_vira_relogio_RTP_de_90kHz(long? anterior, long atual, uint esperado)
+    {
+        Assert.Equal(esperado, AcessoRemoto.Duracao90kHz(anterior, atual));
+    }
+}
+
+[CollectionDefinition(nameof(AcessoRemotoTests), DisableParallelization = true)]
+public class AcessoRemotoTestsColecao;

@@ -37,4 +37,8 @@ public static class AcoesAuditoria
     public const string ComandoNegado = "COMANDO_NEGADO";
     public const string PermissaoTerminalConcedida = "PERMISSAO_TERMINAL_CONCEDIDA";
     public const string PermissaoTerminalRevogada = "PERMISSAO_TERMINAL_REVOGADA";
+    public const string SessaoRemotaSolicitada = "SESSAO_REMOTA_SOLICITADA";
+    public const string SessaoRemotaAceita = "SESSAO_REMOTA_ACEITA";
+    public const string SessaoRemotaRecusada = "SESSAO_REMOTA_RECUSADA";
+    public const string SessaoRemotaEncerrada = "SESSAO_REMOTA_ENCERRADA";
 }

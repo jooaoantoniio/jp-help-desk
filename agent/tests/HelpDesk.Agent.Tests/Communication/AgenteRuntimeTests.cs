@@ -93,7 +93,7 @@ public class AgenteRuntimeTests
         var opcoes = new OpcoesAgente { AtrasoInicialReconexaoSegundos = 0.05, AtrasoMaximoReconexaoSegundos = 0.1 };
         var runtime = new AgenteRuntime(opcoes, config, estado, chaves ?? new ProvedorChaveDeTeste(), new SistemaDeTeste(),
             new ColetorInventarioDeTeste(), new TerminalRemoto(config, new ExecutorDeTeste(), TimeProvider.System, NullLogger<TerminalRemoto>.Instance),
-            new FilaLogsRemotos(), new TransporteFalso(handler), TimeProvider.System, NullLogger<AgenteRuntime>.Instance);
+            new AcessoRemotoDeTeste(), new FilaLogsRemotos(), new TransporteFalso(handler), TimeProvider.System, NullLogger<AgenteRuntime>.Instance);
         return (runtime, config, estado);
     }
 
