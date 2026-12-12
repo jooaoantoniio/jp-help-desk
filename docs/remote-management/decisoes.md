@@ -113,6 +113,13 @@ Uma revogação nesse intervalo não encontrava a conexão para derrubar (ela s�
 sem achados. O **runtime** ASP.NET Core instalado na máquina de desenvolvimento continua 10.0.12 e deve ser atualizado;
 a imagem Docker `aspnet:10.0` já pega o patch mais recente a cada build.
 
+**Atualização (2026-12-12):** o CI do backend passou a falhar (avisos tratados como erro) com
+`Microsoft.Bcl.Cryptography 10.0.2` (alta, GHSA-jhxf-6qff-p2jg / CVE-2026-128145, negação de serviço), transitiva do
+IdentityModel 8.19.2 (JwtBearer e SqlClient). Ela foi fixada em 10.0.16 por referência direta na API. A mesma falha
+atinge o runtime ≤ 10.0.15. O agente é publicado self-contained, e o instalador levava o runtime do SDK (10.0.12).
+Por isso o `RuntimeFrameworkVersion` da publicação foi fixado em 10.0.16. Testes e desenvolvimento seguem com o runtime
+instalado.
+
 ## ADR-012 — Instalador: entrega do token e ciclo de instalação (2026-12-09)
 
 **Contexto:** o instalador precisa levar o endereço do servidor e o token de instalação até o `agent.json` da pasta

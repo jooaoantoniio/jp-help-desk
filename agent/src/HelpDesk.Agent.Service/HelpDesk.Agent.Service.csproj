@@ -20,6 +20,11 @@
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!--
+      Runtime embutido no instalador: o SDK traria o dele (10.0.12 no 10.0.401), afetado pelo CVE-2026-128145
+      (negação de serviço, corrigido na 10.0.16). Fixado aqui; subir junto com os pacotes Microsoft (ADR-008).
+    -->
+    <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
   </PropertyGroup>
 
   <!-- A configuração de desenvolvimento (http local, chave do usuário, pasta sem ACL) nunca vai para a publicação. -->
