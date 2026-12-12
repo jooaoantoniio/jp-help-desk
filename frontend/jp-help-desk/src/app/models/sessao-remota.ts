@@ -18,6 +18,10 @@ export interface SessaoRemota {
   modo: 'ASSISTIDO';
   status: StatusSessaoRemota;
   motivo: string;
+  /** O técnico pediu "ver e controlar" (mouse e teclado); false = só ver. */
+  controle: boolean;
+  /** Quando o usuário clicou "Só ver" na barra (o técnico continua vendo, sem mouse e teclado). */
+  controleRetiradoEm: string | null;
   usuarioLocal: string | null;
   mensagem: string | null;
   usuario: Referencia;

@@ -25,8 +25,8 @@ public class AcessoRemotoTests(ApiFactory api)
         public ConcurrentQueue<JsonElement> Sinais { get; } = new();
         public ConcurrentQueue<Guid> Encerramentos { get; } = new();
 
-        public Task AtualizarAsync(Guid sessaoId, string status, string? mensagem = null) =>
-            Conexao.InvokeAsync("AtualizarSessaoRemota", new { sessaoId, status, mensagem, usuarioLocal = @"EMPRESA\joao" });
+        public Task AtualizarAsync(Guid sessaoId, string status, string? mensagem = null, bool controleRetirado = false) =>
+            Conexao.InvokeAsync("AtualizarSessaoRemota", new { sessaoId, status, mensagem, usuarioLocal = @"EMPRESA\joao", controleRetirado });
 
         public Task SinalAsync(Guid sessaoId, string tipo, string? sdp = null, string? candidato = null) =>
             Conexao.InvokeAsync("EnviarSinalSessaoRemota", new { sessaoId, tipo, sdp, candidato, sdpMid = "0", sdpMLineIndex = 0 });
@@ -133,6 +133,86 @@ public class AcessoRemotoTests(ApiFactory api)
 
         // O computador fica livre para um novo pedido.
         Assert.NotEqual(sessaoId, Id(await tecnico.IniciarAsync(a.Agente.DispositivoId)));
+    }
+
+    // ---------- Controle (mouse e teclado) ----------
+
+    private static string Detalhes(List<JsonElement> auditoria, string acao) =>
+        auditoria.First(e => e.GetProperty("acao").GetString() == acao).GetProperty("detalhes").GetString()!;
+
+    [Fact]
+    public async Task Pedido_sem_controle_e_so_ver_para_o_agente_e_na_auditoria()
+    {
+        var a = await AgenteAsync();
+        await using var _ = a.Agente;
+        await using var tecnico = await TecnicoAsync();
+
+        var iniciada = await tecnico.IniciarAsync(a.Agente.DispositivoId);
+        Assert.False(iniciada.GetProperty("sessao").GetProperty("controle").GetBoolean());
+        await Esperar.AteAsync(() => Task.FromResult(!a.Pedidos.IsEmpty));
+        Assert.False(a.Pedidos.Single().GetProperty("controle").GetBoolean());
+
+        Assert.Contains("só ver", Detalhes(await AuditoriaAsync(a.Agente), "SESSAO_REMOTA_SOLICITADA"));
+    }
+
+    [Fact]
+    public async Task Pedido_com_controle_chega_ao_agente_e_o_so_ver_do_usuario_fica_registrado_uma_vez()
+    {
+        var a = await AgenteAsync();
+        await using var _ = a.Agente;
+        await using var tecnico = await TecnicoAsync();
+
+        var iniciada = await tecnico.IniciarAsync(a.Agente.DispositivoId, controle: true);
+        var sessaoId = Id(iniciada);
+        Assert.True(iniciada.GetProperty("sessao").GetProperty("controle").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, iniciada.GetProperty("sessao").GetProperty("controleRetiradoEm").ValueKind);
+        await Esperar.AteAsync(() => Task.FromResult(!a.Pedidos.IsEmpty));
+        Assert.True(a.Pedidos.Single().GetProperty("controle").GetBoolean());
+
+        // "Só ver" antes de a sessão estar ativa é ignorado (e não pula etapas).
+        await a.AtualizarAsync(sessaoId, "CONECTANDO");
+        await tecnico.EsperarStatusAsync("CONECTANDO");
+        await a.AtualizarAsync(sessaoId, "ATIVA", controleRetirado: true);
+        await a.AtualizarAsync(sessaoId, "ATIVA");
+        var ativa = await tecnico.EsperarStatusAsync("ATIVA");
+        Assert.Equal(JsonValueKind.Null, ativa.GetProperty("controleRetiradoEm").ValueKind);
+
+        var antes = tecnico.Atualizacoes.Count;
+        await a.AtualizarAsync(sessaoId, "ATIVA", @"EMPRESA\joao tirou o controle.", controleRetirado: true);
+        await Esperar.AteAsync(() => Task.FromResult(tecnico.Atualizacoes.Count > antes));
+        var retirada = tecnico.Atualizacoes.Last();
+        Assert.Equal("ATIVA", retirada.GetProperty("status").GetString()); // a sessão continua, só vendo
+        Assert.NotEqual(JsonValueKind.Null, retirada.GetProperty("controleRetiradoEm").ValueKind);
+
+        // Repetido: não registra de novo nem muda a hora.
+        await a.AtualizarAsync(sessaoId, "ATIVA", controleRetirado: true);
+        var registro = (await Historico(a.Agente)).Single(s => s.GetProperty("id").GetGuid() == sessaoId);
+        Assert.True(registro.GetProperty("controle").GetBoolean());
+        Assert.Equal(retirada.GetProperty("controleRetiradoEm").GetDateTimeOffset(), registro.GetProperty("controleRetiradoEm").GetDateTimeOffset());
+
+        var auditoria = await AuditoriaAsync(a.Agente);
+        Assert.Single(auditoria, e => e.GetProperty("acao").GetString() == "SESSAO_REMOTA_CONTROLE_RETIRADO");
+        Assert.Contains("ver e controlar", Detalhes(auditoria, "SESSAO_REMOTA_SOLICITADA"));
+        Assert.Contains("Só ver", Detalhes(auditoria, "SESSAO_REMOTA_CONTROLE_RETIRADO"));
+    }
+
+    [Fact]
+    public async Task So_ver_numa_sessao_sem_controle_e_ignorado()
+    {
+        var a = await AgenteAsync();
+        await using var _ = a.Agente;
+        await using var tecnico = await TecnicoAsync();
+        var sessaoId = Id(await tecnico.IniciarAsync(a.Agente.DispositivoId));
+
+        await a.AtualizarAsync(sessaoId, "CONECTANDO");
+        await a.AtualizarAsync(sessaoId, "ATIVA");
+        await tecnico.EsperarStatusAsync("ATIVA");
+        await a.AtualizarAsync(sessaoId, "ATIVA", controleRetirado: true);
+
+        var registro = (await Historico(a.Agente)).Single(s => s.GetProperty("id").GetGuid() == sessaoId);
+        Assert.False(registro.GetProperty("controle").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, registro.GetProperty("controleRetiradoEm").ValueKind);
+        Assert.DoesNotContain(await AuditoriaAsync(a.Agente), e => e.GetProperty("acao").GetString() == "SESSAO_REMOTA_CONTROLE_RETIRADO");
     }
 
     // ---------- Regras ----------

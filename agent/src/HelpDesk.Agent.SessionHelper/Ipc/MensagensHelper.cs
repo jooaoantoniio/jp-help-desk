@@ -14,15 +14,19 @@ public sealed record OlaHelper(int ProcessoId, int SessaoId, IReadOnlyList<Monit
 /// Quem está vendo a tela: aparece na barra visível durante toda a transmissão. Obrigatório — sem nome, sem barra,
 /// sem transmissão (não existe acesso oculto, ADR-015).
 /// </param>
-public sealed record ParametrosTransmissao(int Monitor, int LarguraMaxima, int QuadrosPorSegundo, int TaxaKbps, string NomeTecnico)
+/// <param name="Controle">
+/// O usuário permitiu mouse e teclado (o pedido dizia "ver e controlar"). Sem isso, eventos de entrada são ignorados
+/// e a barra diz "está vendo"; com isso, diz "está controlando" e ganha o botão "Só ver" (ADR-017).
+/// </param>
+public sealed record ParametrosTransmissao(int Monitor, int LarguraMaxima, int QuadrosPorSegundo, int TaxaKbps, string NomeTecnico, bool Controle = false)
 {
     public const int LarguraMaximaPadrao = 1920;
     public const int QuadrosPorSegundoPadrao = 15;
     public const int TaxaKbpsPadrao = 2500;
     public const int MaximoCaracteresNome = 100;
 
-    public static ParametrosTransmissao Padrao(string nomeTecnico) =>
-        new(0, LarguraMaximaPadrao, QuadrosPorSegundoPadrao, TaxaKbpsPadrao, nomeTecnico);
+    public static ParametrosTransmissao Padrao(string nomeTecnico, bool controle = false) =>
+        new(0, LarguraMaximaPadrao, QuadrosPorSegundoPadrao, TaxaKbpsPadrao, nomeTecnico, controle);
 
     /// <summary>Limites aceitos pelo helper (o serviço não deve pedir fora disso; se pedir, é recusado).</summary>
     public string? Validar() =>

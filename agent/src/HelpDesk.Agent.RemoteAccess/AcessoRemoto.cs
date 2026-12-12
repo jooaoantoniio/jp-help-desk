@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using System.Text;
 using HelpDesk.Agent.Core.Contratos;
 using HelpDesk.Agent.Core.Sistema;
@@ -14,6 +15,8 @@ namespace HelpDesk.Agent.RemoteAccess;
 /// <item>abre o helper na sessão do usuário (pipe protegido, PID conferido); o helper mostra a barra com o nome do
 /// técnico antes do primeiro quadro;</item>
 /// <item>oferece o vídeo H.264 por WebRTC ao navegador do técnico (sinalização pelo hub);</item>
+/// <item>se o pedido (e o "Sim") foi para "ver e controlar": repassa mouse e teclado do canal de dados ao helper,
+/// validados, limitados e em ordem, até o usuário clicar "Só ver" (ADR-017);</item>
 /// <item>repassa os quadros do helper até alguém encerrar: técnico, usuário (barra), navegador, falha ou queda do canal
 /// com o servidor.</item>
 /// </list>
@@ -22,7 +25,7 @@ namespace HelpDesk.Agent.RemoteAccess;
 public sealed class AcessoRemoto(
     IAmbienteSessao ambiente,
     ILancadorHelper lancador,
-    Func<Guid, IReadOnlyList<ServidorIce>, IConexaoVideo> criarConexao,
+    Func<SessaoRemotaAgente, IConexaoVideo> criarConexao,
     TimeProvider tempo,
     ILogger<AcessoRemoto> logger) : IAcessoRemoto
 {
@@ -172,8 +175,8 @@ public sealed class AcessoRemoto(
             usuarioLocal = usuario.Usuario;
             final = final with { UsuarioLocal = usuarioLocal };
             await AvisarAsync(canal, final with { Status = StatusSessaoAgente.AguardandoAceite, Mensagem = null }, ct);
-            logger.LogInformation("Acesso remoto {SessaoId}: {Tecnico} pediu para ver a tela; perguntando a {Usuario}. Motivo: {Motivo}",
-                pedido.SessaoId, pedido.NomeTecnico, usuarioLocal, pedido.Motivo);
+            logger.LogInformation("Acesso remoto {SessaoId}: {Tecnico} pediu para {Modo} a tela; perguntando a {Usuario}. Motivo: {Motivo}",
+                pedido.SessaoId, pedido.NomeTecnico, pedido.Controle ? "ver e controlar" : "ver", usuarioLocal, pedido.Motivo);
 
             var resposta = await ambiente.PerguntarAsync(usuario.SessaoId, "JP Help Desk — acesso remoto", TextoPedido(pedido), LimiteAceite, ct)
                 .WaitAsync(ct);
@@ -234,9 +237,15 @@ public sealed class AcessoRemoto(
                 }
             }
 
-            await helper.EnviarAsync(TipoMensagem.Iniciar, JsonHelper.Serializar(ParametrosTransmissao.Padrao(pedido.NomeTecnico)), ct);
+            await helper.EnviarAsync(TipoMensagem.Iniciar,
+                JsonHelper.Serializar(ParametrosTransmissao.Padrao(pedido.NomeTecnico, pedido.Controle)), ct);
 
-            using var video = criarConexao(pedido.SessaoId, pedido.ServidoresIce);
+            using var video = criarConexao(pedido);
+            var entrada = new EntradaSessao(pedido.Controle, tempo);
+            // Termina sozinho com a sessão (cancelamento ou pipe fechado).
+            _ = pedido.Controle ? RepassarEntradaAsync(helper, entrada, ct) : Task.CompletedTask;
+            video.EntradaRecebida += texto => ReceberEntrada(entrada, texto, pedido.SessaoId);
+            video.EntradaEncerrada += () => entrada.Fila.Writer.TryWrite(EventoEntrada.SoltarTudo());
             var conectada = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var fechada = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             video.EstadoAlterado += e =>
@@ -261,7 +270,19 @@ public sealed class AcessoRemoto(
             var oferta = await video.CriarOfertaAsync();
             await canal.EnviarSinalAsync(new SinalSessaoRemota(pedido.SessaoId, TiposSinal.Oferta, oferta, null, null, null), ct);
 
-            var bombear = BombearAsync(helper, video, ct);
+            var aoRetirarControle = () =>
+            {
+                entrada.Ativo = false;
+                logger.LogInformation("Acesso remoto {SessaoId}: {Usuario} clicou \"Só ver\"; mouse e teclado do técnico desligados.",
+                    pedido.SessaoId, final.UsuarioLocal);
+                _ = AvisarAsync(canal, final with
+                {
+                    Status = StatusSessaoAgente.Ativa,
+                    Mensagem = $"{final.UsuarioLocal ?? "O usuário"} tirou o controle: o técnico continua só vendo.",
+                    ControleRetirado = true
+                }, ct);
+            };
+            var bombear = BombearAsync(helper, video, aoRetirarControle, ct);
             var limite = Task.Delay(LimiteConexao, tempo, ct);
             var primeira = await Task.WhenAny(conectada.Task, fechada.Task, bombear, limite);
             ct.ThrowIfCancellationRequested();
@@ -297,7 +318,7 @@ public sealed class AcessoRemoto(
         : final with { Status = StatusSessaoAgente.Falhou, Mensagem = "O processo de captura da tela terminou inesperadamente." };
 
     /// <summary>Quadros do helper → trilha de vídeo. Termina quando o helper sai ou o usuário encerra.</summary>
-    private async Task<FimHelper> BombearAsync(CanalMensagens helper, IConexaoVideo video, CancellationToken ct)
+    private async Task<FimHelper> BombearAsync(CanalMensagens helper, IConexaoVideo video, Action aoRetirarControle, CancellationToken ct)
     {
         long? anterior = null;
         try
@@ -311,6 +332,9 @@ public sealed class AcessoRemoto(
                         return FimHelper.HelperSaiu;
                     case TipoMensagem.EncerradoPeloUsuario:
                         return FimHelper.Usuario;
+                    case TipoMensagem.ControleRetirado:
+                        aoRetirarControle();
+                        break;
                     case TipoMensagem.Erro:
                         logger.LogWarning("Helper: {Erro}", Encoding.UTF8.GetString(mensagem.Value.Conteudo));
                         break;
@@ -326,6 +350,61 @@ public sealed class AcessoRemoto(
         {
             logger.LogWarning("Canal com o helper falhou: {Erro}", e.Message);
             return FimHelper.HelperSaiu;
+        }
+    }
+
+    /// <summary>Mouse e teclado de uma sessão: liga/desliga, limite por segundo e fila (ordem garantida até o helper).</summary>
+    private sealed class EntradaSessao(bool controle, TimeProvider tempo)
+    {
+        public volatile bool Ativo = controle;
+        public LimiteEventos Limite { get; } = new(tempo);
+        public Channel<EventoEntrada> Fila { get; } = Channel.CreateBounded<EventoEntrada>(
+            new BoundedChannelOptions(512) { SingleReader = true, FullMode = BoundedChannelFullMode.DropWrite });
+        public int Descartadas;
+    }
+
+    /// <summary>Canal de dados → fila. Sem controle (nunca pedido ou retirado pelo usuário), tudo é ignorado.</summary>
+    private void ReceberEntrada(EntradaSessao entrada, string texto, Guid sessaoId)
+    {
+        if (!entrada.Ativo)
+        {
+            return;
+        }
+
+        if (ProtocoloEntrada.Ler(texto) is not { } evento)
+        {
+            if (Interlocked.Increment(ref entrada.Descartadas) == 1)
+            {
+                logger.LogWarning("Acesso remoto {SessaoId}: mensagem de entrada fora do formato descartada.", sessaoId);
+            }
+            return;
+        }
+
+        // Soltar (tecla, botão ou tudo) passa sempre: descartar um "soltar" deixaria tecla presa na máquina.
+        if (EhSoltura(evento) || entrada.Limite.Permitir())
+        {
+            entrada.Fila.Writer.TryWrite(evento);
+        }
+    }
+
+    internal static bool EhSoltura(EventoEntrada e) =>
+        e.Tipo == TipoEntrada.SoltarTudo || (e.Tipo is TipoEntrada.Tecla or TipoEntrada.Botao && !e.Pressionado);
+
+    private async Task RepassarEntradaAsync(CanalMensagens helper, EntradaSessao entrada, CancellationToken ct)
+    {
+        try
+        {
+            await foreach (var evento in entrada.Fila.Reader.ReadAllAsync(ct))
+            {
+                if (entrada.Ativo || evento.Tipo == TipoEntrada.SoltarTudo)
+                {
+                    await helper.EnviarAsync(TipoMensagem.Entrada, evento.Serializar(), ct);
+                }
+            }
+        }
+        catch (Exception e) when (e is OperationCanceledException or IOException or ObjectDisposedException)
+        {
+            // Sessão terminando: o helper solta tudo ao sair.
         }
     }
 
@@ -390,9 +469,12 @@ public sealed class AcessoRemoto(
     }
 
     internal static string TextoPedido(SessaoRemotaAgente pedido) =>
-        $"{Limitar(pedido.NomeTecnico, LimitesSessaoRemota.MaximoCaracteresNomeTecnico)} (suporte técnico) pede para VER a tela deste computador.\n\n" +
+        $"{Limitar(pedido.NomeTecnico, LimitesSessaoRemota.MaximoCaracteresNomeTecnico)} (suporte técnico) pede para " +
+        (pedido.Controle ? "VER E CONTROLAR (mouse e teclado) este computador.\n\n" : "VER a tela deste computador.\n\n") +
         $"Motivo: {Limitar(pedido.Motivo, LimitesSessaoRemota.MaximoCaracteresMotivo)}\n\n" +
-        "Durante o acesso, uma barra no alto da tela mostra quem está conectado e tem o botão \"Encerrar\".\n\n" +
+        (pedido.Controle
+            ? "Durante o acesso, uma barra no alto da tela mostra quem está conectado, com \"Só ver\" (tira o controle) e \"Encerrar\".\n\n"
+            : "Durante o acesso, uma barra no alto da tela mostra quem está conectado e tem o botão \"Encerrar\".\n\n") +
         $"Permitir o acesso? Sem resposta em {LimitesSessaoRemota.SegundosAceite} segundos, o pedido é negado.";
 
     private static string Limitar(string texto, int maximo) => texto.Length > maximo ? texto[..maximo] + "…" : texto;

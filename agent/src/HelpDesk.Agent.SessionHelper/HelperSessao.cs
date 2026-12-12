@@ -3,6 +3,7 @@ using System.Text;
 using HelpDesk.Agent.SessionHelper.Barra;
 using HelpDesk.Agent.SessionHelper.Captura;
 using HelpDesk.Agent.SessionHelper.Codificacao;
+using HelpDesk.Agent.SessionHelper.Entrada;
 using HelpDesk.Agent.SessionHelper.Ipc;
 
 namespace HelpDesk.Agent.SessionHelper;
@@ -14,12 +15,16 @@ public interface ICodificadorVideo : IDisposable
 }
 
 /// <summary>O que o helper usa do sistema; os testes trocam por versões controladas.</summary>
-/// <param name="AbrirBarra">Mostra a barra visível (nome do técnico, ação ao clicar "Encerrar").</param>
+/// <param name="AbrirBarra">
+/// Mostra a barra visível: nome do técnico, ação ao clicar "Encerrar" e — só quando há controle — ação ao clicar "Só ver".
+/// </param>
+/// <param name="CriarInjetor">Mouse e teclado no monitor transmitido (só usado quando o usuário permitiu controle).</param>
 public sealed record RecursosHelper(
     Func<List<MonitorSessao>> Monitores,
     Func<int, ICapturaTela> AbrirCaptura,
     Func<int, int, int, int, ICodificadorVideo> CriarCodificador,
-    Func<string, Action, IBarraSessao> AbrirBarra,
+    Func<string, Action, Action?, IBarraSessao> AbrirBarra,
+    Func<MonitorSessao, IInjetorEntrada> CriarInjetor,
     TimeProvider Tempo)
 {
     /// <summary>Captura DXGI, codificador H.264 e barra Win32 do Windows.</summary>
@@ -27,7 +32,8 @@ public sealed record RecursosHelper(
         CapturaTela.Monitores,
         indice => new CapturaTela(indice),
         (largura, altura, qps, kbps) => new CodificadorWindows(new CodificadorH264(largura, altura, qps, kbps)),
-        (nome, aoEncerrar) => new BarraSessao(nome, aoEncerrar),
+        (nome, aoEncerrar, aoRetirarControle) => new BarraSessao(nome, aoEncerrar, aoRetirarControle),
+        monitor => new InjetorEntrada(monitor),
         TimeProvider.System);
 
     private sealed class CodificadorWindows(CodificadorH264 codificador) : ICodificadorVideo
@@ -54,6 +60,9 @@ public sealed class HelperSessao(CanalMensagens canal, RecursosHelper recursos)
 
     private volatile bool _pedidoChave = true;
     private volatile bool _encerradoPeloUsuario;
+    private volatile bool _controle;
+    private IInjetorEntrada? _injetor;
+    private bool _avisouRecusaEntrada;
 
     /// <summary>
     /// 0: encerrou normalmente (inclusive pelo usuário na barra); 2: parâmetros recusados ou serviço não mandou
@@ -93,7 +102,22 @@ public sealed class HelperSessao(CanalMensagens canal, RecursosHelper recursos)
 
         using var parada = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
-        // Sem barra, sem transmissão: o usuário sempre vê que alguém está na tela (ADR-015).
+        // Controle só se o usuário permitiu "ver e controlar" — e só no monitor que ele está vendo ser transmitido.
+        if (parametros.Controle)
+        {
+            if (recursos.Monitores().FirstOrDefault(m => m.Indice == parametros.Monitor) is { } monitor)
+            {
+                _injetor = recursos.CriarInjetor(monitor);
+                _controle = true;
+            }
+            else
+            {
+                await EnviarErroAsync($"Monitor {parametros.Monitor} não encontrado: a sessão fica só com visualização.", ct);
+            }
+        }
+
+        // Sem barra, sem transmissão: o usuário sempre vê que alguém está na tela (ADR-015). Com controle, a barra diz
+        // "está controlando" e tem "Só ver" (ADR-017).
         IBarraSessao barra;
         try
         {
@@ -101,10 +125,12 @@ public sealed class HelperSessao(CanalMensagens canal, RecursosHelper recursos)
             {
                 _encerradoPeloUsuario = true;
                 parada.Cancel();
-            });
+            }, _controle ? RetirarControle : null);
         }
         catch (Exception e)
         {
+            _controle = false;
+            _injetor?.Dispose();
             await EnviarErroAsync(e is BarraIndisponivelException ? e.Message : "Não foi possível mostrar a barra de acesso remoto: " + e.Message, ct);
             return 4;
         }
@@ -122,10 +148,12 @@ public sealed class HelperSessao(CanalMensagens canal, RecursosHelper recursos)
         finally
         {
             await parada.CancelAsync();
+            await leitura;
+            _controle = false;
+            _injetor?.Dispose(); // solta teclas e botões antes de a barra sumir
             barra.Dispose(); // depois do último quadro
         }
 
-        await leitura;
         if (_encerradoPeloUsuario)
         {
             try
@@ -152,6 +180,15 @@ public sealed class HelperSessao(CanalMensagens canal, RecursosHelper recursos)
                     case TipoMensagem.PedirQuadroChave:
                         _pedidoChave = true;
                         break;
+                    case TipoMensagem.Entrada:
+                        // Conferido de novo aqui (formato inválido encerra a sessão); sem controle, é ignorado.
+                        var evento = EventoEntrada.Ler(mensagem.Value.Conteudo);
+                        if (_controle && _injetor is { } injetor && !injetor.Aplicar(evento) && !_avisouRecusaEntrada)
+                        {
+                            _avisouRecusaEntrada = true;
+                            await EnviarErroAsync("O Windows recusou mouse/teclado (provavelmente uma janela de administrador está na frente).", parada.Token);
+                        }
+                        break;
                     case TipoMensagem.Parar:
                     case null:
                         await parada.CancelAsync();
@@ -165,6 +202,26 @@ public sealed class HelperSessao(CanalMensagens canal, RecursosHelper recursos)
         }
     }
 
+    /// <summary>"Só ver" na barra (thread da barra): para de aplicar entrada na hora, solta o que estiver pressionado e avisa o serviço.</summary>
+    private void RetirarControle()
+    {
+        _controle = false;
+        _injetor?.SoltarTudo();
+        _ = AvisarControleRetiradoAsync();
+    }
+
+    private async Task AvisarControleRetiradoAsync()
+    {
+        try
+        {
+            await canal.EnviarAsync(TipoMensagem.ControleRetirado, ReadOnlyMemory<byte>.Empty);
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            // Serviço já fechou o pipe.
+        }
+    }
+
     private async Task<int> TransmitirAsync(ParametrosTransmissao p, CancellationToken ct)
     {
         var intervalo = TimeSpan.FromSeconds(1.0 / p.QuadrosPorSegundo);
@@ -174,6 +231,7 @@ public sealed class HelperSessao(CanalMensagens canal, RecursosHelper recursos)
         (int Largura, int Altura, int Fator) formato = default;
         byte[] nv12 = [];
         var temImagem = false;
+        var composicao = new ComposicaoPonteiro();
 
         try
         {
@@ -198,12 +256,13 @@ public sealed class HelperSessao(CanalMensagens canal, RecursosHelper recursos)
                         _pedidoChave = true;
                     }
 
-                    // Tela parada: não codifica de novo, a menos que alguém precise de um quadro-chave.
-                    if (temImagem && (mudou || _pedidoChave))
+                    // Tela parada e mouse parado: não codifica de novo, a menos que alguém precise de um quadro-chave.
+                    if (temImagem && (mudou || composicao.PonteiroMudou(captura) || _pedidoChave))
                     {
                         var chave = _pedidoChave;
                         _pedidoChave = false;
-                        ConversorNv12.Converter(captura.Imagem, captura.Largura, captura.Altura, captura.Passo, fator, nv12);
+                        var imagem = composicao.Compor(captura, mudou);
+                        ConversorNv12.Converter(imagem, captura.Largura, captura.Altura, captura.Passo, fator, nv12);
                         var horario = recursos.Tempo.GetElapsedTime(inicio).Ticks;
                         if (codificador.Codificar(nv12, horario, chave) is { } quadro)
                         {

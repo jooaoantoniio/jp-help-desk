@@ -9,7 +9,9 @@ public interface IBarraSessao : IDisposable;
 public sealed class BarraIndisponivelException(string mensagem) : Exception(mensagem);
 
 /// <summary>
-/// Barra "Acesso remoto: &lt;técnico&gt; está vendo esta tela [Encerrar]", sempre por cima, no alto da tela principal.
+/// Barra "Acesso remoto: &lt;técnico&gt; está vendo esta tela [Encerrar]" — ou "está CONTROLANDO esta tela [Só ver] [Encerrar]"
+/// quando o usuário permitiu mouse e teclado —, sempre por cima, no alto da tela principal. "Só ver" tira o controle
+/// sem encerrar (ADR-017).
 /// Janela Win32 pura (sem WinForms/WPF: não aumenta o executável self-contained), numa thread própria com o laço de
 /// mensagens. Não fecha por Alt+F4 nem some da tela: só o botão "Encerrar" (que encerra a sessão) ou o fim da sessão.
 /// </summary>
@@ -22,31 +24,41 @@ public sealed partial class BarraSessao : IBarraSessao
     public const string PrefixoClasse = "JpHelpDesk.BarraSessao.";
 
     private const int IdBotao = 1;
+    private const int IdSoVer = 2;
     private const int LarguraBase = 560;
+    private const int LarguraBaseControle = 700;
     private const int AlturaBase = 44;
     private const uint CorFundo = 0x0010_4C0F; // BGR de #0f4c81 (cor do HelpDesk)
     private const uint CorTexto = 0x00FF_FFFF;
 
-    private readonly string _texto;
+    private readonly string _nome;
     private readonly Action _aoEncerrar;
+    private readonly Action? _aoRetirarControle;
     private readonly string _classe = PrefixoClasse + Guid.NewGuid().ToString("N");
     private readonly Thread _thread;
     private readonly ManualResetEventSlim _pronta = new();
     private readonly WndProc _procedimento; // referência mantida: o Windows chama este delegate
     private Exception? _falha;
     private nint _janela;
+    private nint _rotulo;
+    private nint _botaoSoVer;
     private nint _fonte;
     private nint _pincel;
     private int _encerrada;
+    private int _controleRetirado;
     private volatile bool _fechando;
 
     /// <param name="nomeTecnico">Mostrado na barra.</param>
     /// <param name="aoEncerrar">Chamado (uma vez, da thread da barra) quando o usuário clica "Encerrar".</param>
+    /// <param name="aoRetirarControle">
+    /// Com valor, o técnico pode controlar: a barra diz "está controlando" e mostra "Só ver", que chama esta ação (uma vez).
+    /// </param>
     /// <exception cref="BarraIndisponivelException">Não foi possível criar a janela (ex.: sem área de trabalho).</exception>
-    public BarraSessao(string nomeTecnico, Action aoEncerrar)
+    public BarraSessao(string nomeTecnico, Action aoEncerrar, Action? aoRetirarControle = null)
     {
-        _texto = $"Acesso remoto: {nomeTecnico} está vendo esta tela";
+        _nome = nomeTecnico;
         _aoEncerrar = aoEncerrar;
+        _aoRetirarControle = aoRetirarControle;
         _procedimento = Procedimento;
         _thread = new Thread(Executar) { IsBackground = true, Name = "BarraSessao" };
         _thread.SetApartmentState(ApartmentState.STA);
@@ -61,6 +73,14 @@ public sealed partial class BarraSessao : IBarraSessao
 
     /// <summary>Janela da barra (para testes e diagnóstico).</summary>
     public nint Janela => _janela;
+
+    /// <summary>Texto mostrado agora.</summary>
+    public string Texto => TextoPara(Controlando);
+
+    private bool Controlando => _aoRetirarControle is not null && Volatile.Read(ref _controleRetirado) == 0;
+
+    internal string TextoPara(bool controlando) =>
+        $"Acesso remoto: {_nome} está {(controlando ? "CONTROLANDO" : "vendo")} esta tela";
 
     private void Executar()
     {
@@ -114,7 +134,7 @@ public sealed partial class BarraSessao : IBarraSessao
 
         var dpi = (int)GetDpiForSystem();
         int Escala(int valor) => valor * dpi / 96;
-        var (largura, altura) = (Escala(LarguraBase), Escala(AlturaBase));
+        var (largura, altura) = (Escala(_aoRetirarControle is null ? LarguraBase : LarguraBaseControle), Escala(AlturaBase));
         var x = (GetSystemMetrics(SmCxScreen) - largura) / 2;
 
         _janela = CreateWindowExW(WsExTopmost | WsExToolWindow | WsExNoActivate, _classe, "JP Help Desk — acesso remoto",
@@ -127,17 +147,27 @@ public sealed partial class BarraSessao : IBarraSessao
         _fonte = CreateFontW(-Escala(15), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
         var margem = Escala(10);
         var larguraBotao = Escala(96);
-        var rotulo = CreateWindowExW(0, "STATIC", _texto, WsChild | WsVisible | SsLeft | SsCenterImage | SsEndEllipsis,
-            margem, 0, largura - larguraBotao - 3 * margem, altura - 2, _janela, 0, instancia, 0);
+        var botoes = _aoRetirarControle is null ? 1 : 2;
+        _rotulo = CreateWindowExW(0, "STATIC", Texto, WsChild | WsVisible | SsLeft | SsCenterImage | SsEndEllipsis,
+            margem, 0, largura - botoes * (larguraBotao + margem) - 2 * margem, altura - 2, _janela, 0, instancia, 0);
         var botao = CreateWindowExW(0, "BUTTON", "Encerrar", WsChild | WsVisible | WsTabStop | BsPushButton,
             largura - larguraBotao - margem, Escala(7), larguraBotao, altura - Escala(16), _janela, IdBotao, instancia, 0);
-        if (rotulo == 0 || botao == 0)
+        if (_aoRetirarControle is not null)
+        {
+            _botaoSoVer = CreateWindowExW(0, "BUTTON", "Só ver", WsChild | WsVisible | WsTabStop | BsPushButton,
+                largura - 2 * (larguraBotao + margem), Escala(7), larguraBotao, altura - Escala(16), _janela, IdSoVer, instancia, 0);
+        }
+        if (_rotulo == 0 || botao == 0 || (_aoRetirarControle is not null && _botaoSoVer == 0))
         {
             throw Falha("CreateWindowEx (controles)");
         }
 
-        SendMessageW(rotulo, WmSetFont, _fonte, 1);
+        SendMessageW(_rotulo, WmSetFont, _fonte, 1);
         SendMessageW(botao, WmSetFont, _fonte, 1);
+        if (_botaoSoVer != 0)
+        {
+            SendMessageW(_botaoSoVer, WmSetFont, _fonte, 1);
+        }
 
         ShowWindow(_janela, SwShowNoActivate);
         UpdateWindow(_janela);
@@ -150,6 +180,15 @@ public sealed partial class BarraSessao : IBarraSessao
     {
         switch (mensagem)
         {
+            case WmCommand when (wParam & 0xFFFF) == IdSoVer:
+                if (_aoRetirarControle is not null && Interlocked.Exchange(ref _controleRetirado, 1) == 0)
+                {
+                    ShowWindow(_botaoSoVer, SwHide);
+                    SetWindowTextW(_rotulo, TextoPara(controlando: false));
+                    _aoRetirarControle();
+                }
+                return 0;
+
             case WmCommand when (wParam & 0xFFFF) == IdBotao:
                 if (Interlocked.Exchange(ref _encerrada, 1) == 0)
                 {
@@ -252,7 +291,7 @@ public sealed partial class BarraSessao : IBarraSessao
     private const uint WsExTopmost = 0x8, WsExToolWindow = 0x80, WsExNoActivate = 0x0800_0000;
     private const uint SsLeft = 0x0, SsCenterImage = 0x200, SsEndEllipsis = 0x4000, BsPushButton = 0x0;
     private const uint WmDestroy = 0x2, WmClose = 0x10, WmSetFont = 0x30, WmCommand = 0x111, WmTimer = 0x113, WmCtlColorStatic = 0x138;
-    private const int SwShowNoActivate = 4, SmCxScreen = 0, IdcSeta = 32512;
+    private const int SwHide = 0, SwShowNoActivate = 4, SmCxScreen = 0, IdcSeta = 32512;
     private const uint SwpNoSize = 0x1, SwpNoMove = 0x2, SwpNoActivate = 0x10;
     private static readonly nint HwndTopmost = -1;
 
@@ -301,6 +340,10 @@ public sealed partial class BarraSessao : IBarraSessao
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool UpdateWindow(nint janela);
+
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowTextW(nint janela, string texto);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

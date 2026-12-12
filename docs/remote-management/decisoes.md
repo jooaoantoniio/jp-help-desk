@@ -426,3 +426,74 @@ perguntar nada, o que contraria a regra "sem acesso oculto".
   encerra na barra e o usuário nega.
   - Em todos: vídeo 1920×1080 avançando, barra com o nome do técnico (aparece também na imagem transmitida),
     histórico com a mensagem final certa, e nenhum processo ou janela sobrando.
+
+## ADR-017 — Acesso remoto (Fase 4, parte 3): mouse, teclado e cursor (2026-12-12)
+
+**Contexto:** a parte 3 deixa o técnico usar o mouse e o teclado do computador. Era preciso decidir como o usuário
+autoriza o controle, por onde passam os eventos e como evitar tecla presa ou inundação de eventos.
+
+**Decisões:**
+- **O técnico escolhe no pedido** "Ver" ou "Ver e controlar" (escolha do responsável do projeto).
+  - O diálogo de aceite diz qual dos dois ("VER a tela" / "VER E CONTROLAR (mouse e teclado)").
+  - A barra diz "está vendo" ou "está **CONTROLANDO** esta tela".
+  - Com controle, a barra ganha **"Só ver"**: o usuário tira o mouse e o teclado do técnico sem encerrar a sessão.
+    O helper solta tudo, para de aplicar eventos e avisa o serviço (`ControleRetirado`); o servidor grava
+    `ControleRetiradoEm`, audita `SESSAO_REMOTA_CONTROLE_RETIRADO` e avisa o técnico. Não há como pedir de volta: é
+    preciso uma sessão nova, com novo aceite.
+  - O pedido grava `Controle` na sessão, e a auditoria de pedido e aceite diz o modo.
+- **Canal de dados WebRTC "entrada", aberto pelo agente** e só quando a sessão pediu controle.
+  - Os eventos vão direto do navegador ao agente (DTLS), sem passar pela API.
+  - Canais abertos pelo navegador são fechados e registrados em log; suas mensagens nunca viram entrada. O navegador
+    também só aceita o canal "entrada" de uma sessão com controle.
+  - Limitação do SIPSorcery 10.0.22: o fechamento de um canal criado pelo outro lado não chega ao navegador (o canal
+    fica aberto lá, mas nada do que chega por ele é usado).
+- **Protocolo:** JSON pequeno (até 256 caracteres), conferido campo a campo no agente (`ProtocoloEntrada`); o que
+  estiver fora do formato é descartado (o primeiro descarte vai para o log).
+  - Mover `{"t":"m","x","y"}` (0–1 sobre a imagem); botão `{"t":"b","b":0|1|2,"d","x","y"}`; roda
+    `{"t":"w","d":±1..1200,"h"}` (convenção do Windows, positivo = cima/direita); tecla `{"t":"k","c":<KeyboardEvent.code>,"d"}`;
+    soltar tudo `{"t":"r"}`.
+  - Para o helper, cada evento vira 8 bytes (`EventoEntrada`, mensagem `Entrada` do pipe), conferidos de novo lá.
+- **Teclado por scancode**, a partir de `KeyboardEvent.code` (tecla física): o layout que vale é o do computador
+  remoto, inclusive ABNT2 (`IntlRo`, `NumpadComma`, `IntlBackslash`).
+  - `SendInput` com `KEYEVENTF_SCANCODE` (+ `EXTENDEDKEY` nas teclas estendidas). Mouse com
+    `ABSOLUTE | VIRTUALDESK`, mapeado para o monitor transmitido.
+  - Fora da tabela: Pause e Ctrl+Alt+Del (a SAS não pode ser injetada por `SendInput`; fica para a parte 4, com a área
+    de trabalho segura).
+- **Nada fica apertado:** o helper guarda as teclas e os botões apertados e solta tudo ao receber "soltar tudo", no
+  "Só ver", no fim da sessão e se o canal fechar. O navegador manda "soltar tudo" quando o vídeo perde o foco.
+- **Ordem e limite:** uma fila com um único leitor mantém a ordem (o `SemaphoreSlim` não garante FIFO).
+  - Balde de fichas de **250 eventos/s** por sessão; fila de 512, descartando o excedente.
+  - Eventos de **soltar** passam sempre, mesmo acima do limite: descartá-los deixaria tecla presa.
+  - Movimento do mouse no navegador: no máximo um por quadro (`requestAnimationFrame`), com o último ponto.
+- **Cursor no vídeo:** a captura DXGI não inclui o cursor. O helper usa `PointerPosition` e `GetFramePointerShape`
+  (monocromático, colorido e colorido com máscara) e desenha o cursor no quadro antes de codificar, restaurando a
+  região sob o cursor anterior a partir da imagem original. Mudança só do cursor também gera quadro.
+- **No navegador:** coordenadas descontam as faixas pretas do `object-fit: contain`; o vídeo recebe foco no clique.
+  - Teclas, roda e menu de contexto têm o padrão do navegador cancelado só enquanto há controle. Esc não fecha o diálogo.
+  - Em tela cheia, o Keyboard Lock (Chrome/Edge) deixa Alt+Tab, a tecla Windows e Esc irem para o computador.
+
+**Limitações conhecidas (parte 3):**
+- Janelas **elevadas** (administrador) e a área de trabalho segura (UAC, Ctrl+Alt+Del) não recebem a entrada: o UIPI
+  bloqueia `SendInput` de um processo comum. O helper roda como o usuário; isso fica para a parte 4.
+- Só o monitor 0 é transmitido e controlado (várias telas são da parte 4).
+- Teclas sem `code` físico (algumas teclas virtuais de teclados de tela) são ignoradas.
+
+**Validação (parte 3):**
+- Agente: tradução do protocolo e da tabela de teclas, mapeamento do mouse para o monitor, `SendInput` real movendo o
+  cursor, desenho dos três tipos de cursor, barra real com "Só ver", helper com pipe real (sem controle ignora,
+  "Só ver", fim solta tudo, evento inválido encerra o helper), canal "entrada" real entre dois pares SIPSorcery.
+- Backend: o modo chega ao agente e ao histórico; "Só ver" registra uma vez só, só com sessão ativa e com controle.
+- Testes de mutação (todos pegos): soltar passando pelo limite, canal aberto pelo navegador virando entrada, helper
+  controlando sem pedido de controle, servidor aceitando "Só ver" numa sessão sem controle; no frontend, aceitar o
+  canal numa sessão sem controle e ignorar o "Só ver".
+  - Uma mutação sobreviveu e é equivalente: repassar a fila de entrada mesmo sem controle. Sem controle, a sessão
+    não aceita nada na fila (`Ativo = false`) e o helper ignora entrada; a condição só evita uma tarefa ociosa.
+- Teste real no Edge, com o agente em desenvolvimento nesta máquina:
+  - o diálogo disse "VER E CONTROLAR" e a barra "CONTROLANDO", com "Só ver";
+  - o mouse do técnico em 30%×40% da imagem levou o cursor real a (576, 432) num monitor 1920×1080 (exato);
+  - um clique pela imagem numa **janela de teste** criada pelo script, seguido de Shift+O, I, espaço, 4, 2, escreveu
+    "Oi 42" nela;
+  - o cursor aparece desenhado na imagem que o técnico vê;
+  - depois do "Só ver": o cursor real não se mexeu e nenhuma tecla chegou, o vídeo continuou, a barra voltou a
+    "está vendo" sem o botão, e o histórico mostrou "controle retirado pelo usuário";
+  - o desfecho só de ver (parte 2) foi repetido: sem "Só ver" na barra e sem captura de mouse e teclado.

@@ -16,10 +16,12 @@ public class HelperSessaoTests
     private static readonly ParametrosTransmissao Parametros = new(0, 1920, 30, 1000, "Ana Técnica");
 
     /// <summary>Barra falsa: registra quando abriu/fechou e permite simular o clique em "Encerrar".</summary>
-    private sealed class BarraFalsa(string nome, Action aoEncerrar, ConcurrentQueue<string> eventos) : IBarraSessao
+    private sealed class BarraFalsa(string nome, Action aoEncerrar, Action? aoRetirarControle, ConcurrentQueue<string> eventos) : IBarraSessao
     {
         public string Nome { get; } = nome;
+        public bool TemSoVer => aoRetirarControle is not null;
         public void ClicarEncerrar() => aoEncerrar();
+        public void ClicarSoVer() => aoRetirarControle!();
         public void Dispose() => eventos.Enqueue("barra-fechada");
     }
 
@@ -33,6 +35,8 @@ public class HelperSessaoTests
         public int Passo => 64 * 4;
         public ReadOnlySpan<byte> Imagem => _imagem;
         public bool Disposed;
+        public PonteiroTela? Ponteiro { get; set; }
+        public int VersaoPonteiro { get; set; }
 
         public bool Capturar(int esperaMs)
         {
@@ -72,6 +76,7 @@ public class HelperSessaoTests
         public required CodificadorFalso Codificador { get; init; }
         public required ConcurrentQueue<string> Eventos { get; init; }
         public BarraFalsa? Barra { get; set; }
+        public InjetorDeTeste? Injetor { get; set; }
 
         public async Task<Mensagem> ReceberAsync(TipoMensagem? tipo = null)
         {
@@ -117,17 +122,18 @@ public class HelperSessaoTests
                 codificador.Criados.Add((l, a));
                 return new CodificadorQueRegistra(codificador, eventos);
             }),
-            (nomeTecnico, aoEncerrar) =>
+            (nomeTecnico, aoEncerrar, aoRetirarControle) =>
             {
                 if (barraFalha)
                 {
                     throw new BarraIndisponivelException("Sem área de trabalho.");
                 }
                 eventos.Enqueue("barra-aberta");
-                var barra = new BarraFalsa(nomeTecnico, aoEncerrar, eventos);
+                var barra = new BarraFalsa(nomeTecnico, aoEncerrar, aoRetirarControle, eventos);
                 ambiente!.Barra = barra;
                 return barra;
             },
+            _ => ambiente!.Injetor = new InjetorDeTeste(),
             TimeProvider.System);
 
         var execucao = Task.Run(() => new HelperSessao(canalHelper, recursos).ExecutarAsync(CancellationToken.None));
@@ -330,5 +336,132 @@ public class HelperSessaoTests
     public async Task Comando_sem_servico_esperando_falha_com_codigo_1()
     {
         Assert.Equal(1, await ComandoSessaoHelper.ExecutarAsync(["sessao-helper", PipeHelper.NovoNome()]));
+    }
+    // ---------- Controle (parte 3) ----------
+
+    private static readonly ParametrosTransmissao ParametrosControle = Parametros with { Controle = true };
+
+    private static async Task<Ambiente> TransmitindoAsync(ParametrosTransmissao parametros)
+    {
+        var a = await IniciarAsync();
+        await a.ReceberAsync(TipoMensagem.Ola);
+        await a.Servico.EnviarAsync(TipoMensagem.Iniciar, JsonHelper.Serializar(parametros));
+        await a.ReceberAsync(TipoMensagem.QuadroVideo);
+        return a;
+    }
+
+    private static Task EnviarEntradaAsync(Ambiente a, EventoEntrada e) => a.Servico.EnviarAsync(TipoMensagem.Entrada, e.Serializar());
+
+    [Fact]
+    public async Task Sem_controle_a_barra_nao_tem_so_ver_e_entrada_e_ignorada()
+    {
+        await using var a = await TransmitindoAsync(Parametros);
+        Assert.False(a.Barra!.TemSoVer);
+
+        await EnviarEntradaAsync(a, EventoEntrada.Tecla(0x1E, true));
+        await EnviarEntradaAsync(a, EventoEntrada.Mover(100, 100));
+        await a.ReceberAsync(TipoMensagem.QuadroVideo); // helper seguiu normalmente
+
+        Assert.Null(a.Injetor);
+        await a.Servico.EnviarAsync(TipoMensagem.Parar, ReadOnlyMemory<byte>.Empty);
+        Assert.Equal(0, await a.Execucao.WaitAsync(Limite));
+    }
+
+    [Fact]
+    public async Task Com_controle_aplica_a_entrada_e_so_ver_desliga_solta_tudo_e_avisa_o_servico()
+    {
+        await using var a = await TransmitindoAsync(ParametrosControle);
+        Assert.True(a.Barra!.TemSoVer);
+
+        await EnviarEntradaAsync(a, EventoEntrada.Tecla(0x1E, true));
+        await Esperar.AteAsync(() => a.Injetor!.Aplicados.Count == 1, Limite);
+
+        a.Barra.ClicarSoVer();
+        await a.ReceberAsync(TipoMensagem.ControleRetirado);
+        Assert.True(a.Injetor!.Solturas >= 1);
+
+        await EnviarEntradaAsync(a, EventoEntrada.Tecla(0x30, true));
+        await a.ReceberAsync(TipoMensagem.QuadroVideo); // continua transmitindo
+        await Task.Delay(100);
+        Assert.Single(a.Injetor.Aplicados);
+
+        await a.Servico.EnviarAsync(TipoMensagem.Parar, ReadOnlyMemory<byte>.Empty);
+        Assert.Equal(0, await a.Execucao.WaitAsync(Limite));
+    }
+
+    [Fact]
+    public async Task Fim_da_sessao_solta_tudo_antes_de_fechar_a_barra()
+    {
+        await using var a = await TransmitindoAsync(ParametrosControle);
+        await EnviarEntradaAsync(a, EventoEntrada.Botao(BotaoMouse.Esquerdo, true, 10, 10));
+        await Esperar.AteAsync(() => a.Injetor!.Aplicados.Count == 1, Limite);
+
+        await a.Servico.EnviarAsync(TipoMensagem.Parar, ReadOnlyMemory<byte>.Empty);
+        Assert.Equal(0, await a.Execucao.WaitAsync(Limite));
+
+        Assert.True(a.Injetor!.Solturas >= 1);
+        Assert.Equal("barra-fechada", a.Eventos.ToArray()[^1]);
+    }
+
+    [Fact]
+    public async Task Evento_de_entrada_fora_do_formato_encerra_o_helper()
+    {
+        await using var a = await TransmitindoAsync(ParametrosControle);
+
+        await a.Servico.EnviarAsync(TipoMensagem.Entrada, new byte[] { 4, 0, 1, 0, 0xFF, 0xFF, 0, 0 }); // scancode inexistente
+
+        Assert.Equal(0, await a.Execucao.WaitAsync(Limite));
+        Assert.Empty(a.Injetor!.Aplicados);
+        Assert.Equal("barra-fechada", a.Eventos.ToArray()[^1]);
+    }
+
+    [Fact]
+    public async Task Entrada_recusada_pelo_Windows_vira_um_unico_aviso()
+    {
+        await using var a = await TransmitindoAsync(ParametrosControle);
+        a.Injetor!.Recusar = true;
+
+        await EnviarEntradaAsync(a, EventoEntrada.Mover(1, 1));
+        await EnviarEntradaAsync(a, EventoEntrada.Mover(2, 2));
+        var erro = await a.ReceberAsync(TipoMensagem.Erro);
+
+        Assert.Contains("recusou mouse/teclado", Encoding.UTF8.GetString(erro.Conteudo));
+        await EnviarEntradaAsync(a, EventoEntrada.Mover(3, 3));
+        await Esperar.AteAsync(() => a.Injetor.Aplicados.Count == 3, Limite);
+        await a.Servico.EnviarAsync(TipoMensagem.Parar, ReadOnlyMemory<byte>.Empty);
+        Assert.Equal(0, await a.Execucao.WaitAsync(Limite));
+
+        // O que sobrou no pipe: quadros, nenhum segundo aviso.
+        using var curto = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+        try
+        {
+            while (await a.Servico.ReceberAsync(curto.Token) is { } m)
+            {
+                Assert.NotEqual(TipoMensagem.Erro, m.Tipo);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // fim do que havia para ler
+        }
+    }
+
+    [Fact]
+    public async Task Ponteiro_que_se_move_gera_quadro_mesmo_com_a_tela_parada()
+    {
+        await using var a = await TransmitindoAsync(Parametros);
+        a.Captura.TelaMudando = false;
+        await Task.Delay(200);
+        var antes = a.Codificador.Codificados;
+        await Task.Delay(200);
+        Assert.Equal(antes, a.Codificador.Codificados); // parada: nada novo
+
+        var forma = new FormaPonteiro(TipoFormaPonteiro.Colorido, 2, 2, 8, Enumerable.Repeat((byte)255, 16).ToArray());
+        a.Captura.Ponteiro = new PonteiroTela(5, 5, forma);
+        a.Captura.VersaoPonteiro++;
+
+        await Esperar.AteAsync(() => a.Codificador.Codificados > antes, Limite);
+        await a.Servico.EnviarAsync(TipoMensagem.Parar, ReadOnlyMemory<byte>.Empty);
+        Assert.Equal(0, await a.Execucao.WaitAsync(Limite));
     }
 }

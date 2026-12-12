@@ -51,6 +51,17 @@ export class PeerFalso {
   ontrack: ((e: RTCTrackEvent) => void) | null = null;
   onicecandidate: ((e: RTCPeerConnectionIceEvent) => void) | null = null;
   onconnectionstatechange: (() => void) | null = null;
+  ondatachannel: ((e: RTCDataChannelEvent) => void) | null = null;
+
+  /** Simula o agente abrindo um canal de dados. */
+  abrirCanal(label: string, aberto = true): CanalFalso {
+    const canal = new CanalFalso(label);
+    this.ondatachannel!({ channel: canal as unknown as RTCDataChannel } as RTCDataChannelEvent);
+    if (aberto) {
+      canal.abrir();
+    }
+    return canal;
+  }
 
   constructor(readonly config: RTCConfiguration) {}
 
@@ -71,6 +82,40 @@ export class PeerFalso {
   }
 }
 
+/** RTCDataChannel falso: guarda o que o navegador mandou. */
+export class CanalFalso {
+  readyState: RTCDataChannelState = 'connecting';
+  readonly enviadas: string[] = [];
+  onopen: (() => void) | null = null;
+  onclose: (() => void) | null = null;
+
+  constructor(readonly label: string) {}
+
+  abrir(): void {
+    if (this.readyState === 'closed') {
+      return; // o navegador já fechou (canal recusado)
+    }
+    this.readyState = 'open';
+    this.onopen?.();
+  }
+  send(mensagem: string): void {
+    if (this.readyState !== 'open') {
+      throw new Error('canal fechado');
+    }
+    this.enviadas.push(mensagem);
+  }
+  close(): void {
+    if (this.readyState !== 'closed') {
+      this.readyState = 'closed';
+      this.onclose?.();
+    }
+  }
+  /** Mensagens já decodificadas, para comparar. */
+  json(): unknown[] {
+    return this.enviadas.map((m) => JSON.parse(m));
+  }
+}
+
 export function sessaoRemota(status: SessaoRemota['status'], extra: Partial<SessaoRemota> = {}): SessaoRemota {
   return {
     id: 's1',
@@ -79,6 +124,8 @@ export function sessaoRemota(status: SessaoRemota['status'], extra: Partial<Sess
     modo: 'ASSISTIDO',
     status,
     motivo: 'Chamado #9',
+    controle: false,
+    controleRetiradoEm: null,
     usuarioLocal: null,
     mensagem: null,
     usuario: { id: 2, nome: 'Técnico' },

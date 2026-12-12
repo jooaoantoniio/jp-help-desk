@@ -30,7 +30,7 @@ describe('SessaoAcessoRemoto', () => {
 
     await sessao.iniciar('d1', '  Chamado #9  ');
 
-    expect(hub.chamadas[0]).toEqual({ metodo: 'IniciarSessao', args: [{ dispositivoId: 'd1', motivo: 'Chamado #9' }] });
+    expect(hub.chamadas[0]).toEqual({ metodo: 'IniciarSessao', args: [{ dispositivoId: 'd1', motivo: 'Chamado #9', controle: false }] });
     expect(sessao.etapa()).toBe('em-andamento');
     expect(sessao.sessao()?.status).toBe('SOLICITADA');
     expect(peers[0].config.iceServers).toEqual([
@@ -60,6 +60,57 @@ describe('SessaoAcessoRemoto', () => {
     expect(hub.sinaisEnviados()).toContainEqual({
       sessaoId: 's1', tipo: 'candidate', candidato: 'candidate:2 1 udp 1 10.0.0.9 6000 typ host', sdpMid: '0', sdpMLineIndex: 0,
     });
+  });
+
+  it('com controle: o canal "entrada" do agente só vale com a sessão ativa, e o "Só ver" do usuário corta o envio', async () => {
+    hub.respostaIniciar = { sessao: sessaoRemota('SOLICITADA', { controle: true }), servidoresIce: [] };
+    await sessao.iniciar('d1', 'Chamado #9', true);
+    expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Chamado #9', controle: true });
+
+    const canal = peers[0].abrirCanal('entrada');
+    expect(sessao.controlando()).toBe(false); // ainda conectando
+    expect(sessao.enviarEntrada('{"t":"r"}')).toBe(false);
+
+    hub.emitir('SessaoAtualizada', sessaoRemota('ATIVA', { controle: true }));
+    expect(sessao.controlando()).toBe(true);
+    expect(sessao.enviarEntrada('{"t":"m","x":0.5,"y":0.5}')).toBe(true);
+    expect(canal.json()).toEqual([{ t: 'm', x: 0.5, y: 0.5 }]);
+
+    hub.emitir('SessaoAtualizada', sessaoRemota('ATIVA', { controle: true, controleRetiradoEm: '2026-12-12T10:00:00Z' }));
+    expect(sessao.controlando()).toBe(false);
+    expect(sessao.enviarEntrada('{"t":"r"}')).toBe(false);
+    expect(canal.enviadas).toHaveLength(1);
+
+    await sessao.encerrar();
+    expect(canal.readyState).toBe('closed');
+  });
+
+  it('recusa canais que não são o de entrada de uma sessão com controle', async () => {
+    await sessao.iniciar('d1', 'Chamado #9'); // só ver
+    const semControle = peers[0].abrirCanal('entrada');
+    hub.emitir('SessaoAtualizada', sessaoRemota('ATIVA'));
+    expect(semControle.readyState).toBe('closed');
+    expect(sessao.controlando()).toBe(false);
+    expect(sessao.enviarEntrada('{"t":"r"}')).toBe(false);
+
+    await sessao.descartar();
+    hub = new HubFalso();
+    hub.respostaIniciar = { sessao: sessaoRemota('SOLICITADA', { controle: true }), servidoresIce: [] };
+    const outra = new SessaoAcessoRemoto(async () => hub, (c) => { const p = new PeerFalso(c); peers.push(p); return p as unknown as RTCPeerConnection; }, () => 'jwt');
+    await outra.iniciar('d1', 'Chamado #9', true);
+    hub.emitir('SessaoAtualizada', sessaoRemota('ATIVA', { controle: true }));
+    const intruso = peers[1].abrirCanal('arquivos');
+    const entrada = peers[1].abrirCanal('entrada');
+    const segunda = peers[1].abrirCanal('entrada');
+    expect(intruso.readyState).toBe('closed');
+    expect(segunda.readyState).toBe('closed');
+    expect(entrada.readyState).toBe('open');
+    expect(outra.controlando()).toBe(true);
+
+    // O agente fechou o canal: para de controlar sem derrubar a sessão.
+    entrada.close();
+    expect(outra.controlando()).toBe(false);
+    expect(outra.etapa()).toBe('em-andamento');
   });
 
   it('ignora sinais de outra sessão', async () => {

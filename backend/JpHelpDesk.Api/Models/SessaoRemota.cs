@@ -39,6 +39,12 @@ public class SessaoRemota
 
     public DateTimeOffset SolicitadaEm { get; set; }
 
+    /// <summary>O técnico pediu "ver e controlar" (e o usuário aceitou esse pedido, se a sessão foi aceita).</summary>
+    public bool Controle { get; set; }
+
+    /// <summary>O usuário clicou "Só ver" na barra: a partir daí, só visualização.</summary>
+    public DateTimeOffset? ControleRetiradoEm { get; set; }
+
     /// <summary>O usuário da máquina clicou "Sim".</summary>
     public DateTimeOffset? AceitaEm { get; set; }
 

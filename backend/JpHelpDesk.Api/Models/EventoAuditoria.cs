@@ -41,4 +41,5 @@ public static class AcoesAuditoria
     public const string SessaoRemotaAceita = "SESSAO_REMOTA_ACEITA";
     public const string SessaoRemotaRecusada = "SESSAO_REMOTA_RECUSADA";
     public const string SessaoRemotaEncerrada = "SESSAO_REMOTA_ENCERRADA";
+    public const string SessaoRemotaControleRetirado = "SESSAO_REMOTA_CONTROLE_RETIRADO";
 }

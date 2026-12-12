@@ -9,7 +9,11 @@ public record ServidorIce(IReadOnlyList<string> Urls, string? Usuario, string? C
 /// Mensagem "IniciarSessaoRemota": um técnico pediu para ver a tela. O agente pergunta ao usuário da máquina
 /// antes de qualquer captura.
 /// </summary>
-public record SessaoRemotaAgente(Guid SessaoId, string NomeTecnico, string Motivo, IReadOnlyList<ServidorIce> ServidoresIce);
+/// <param name="Controle">
+/// O técnico pediu também mouse e teclado. A pergunta ao usuário diz isso; sem esse pedido, o agente não aceita
+/// entrada nenhuma na sessão (ADR-017).
+/// </param>
+public record SessaoRemotaAgente(Guid SessaoId, string NomeTecnico, string Motivo, IReadOnlyList<ServidorIce> ServidoresIce, bool Controle = false);
 
 /// <summary>
 /// Sinalização WebRTC repassada pelo servidor entre o agente e o navegador do técnico.
@@ -22,7 +26,10 @@ public record SinalSessaoRemota(Guid SessaoId, string Tipo, string? Sdp, string?
 /// <summary>Mudança de situação da sessão informada pelo agente.</summary>
 /// <param name="Status">Um de <see cref="StatusSessaoAgente"/>.</param>
 /// <param name="UsuarioLocal">Usuário do Windows que viu o pedido (DOMINIO\nome), quando houver.</param>
-public record AtualizacaoSessaoAgente(Guid SessaoId, string Status, string? Mensagem, string? UsuarioLocal);
+/// <param name="ControleRetirado">
+/// <c>true</c> quando o usuário clicou "Só ver" na barra: a sessão continua ativa, sem mouse e teclado do técnico.
+/// </param>
+public record AtualizacaoSessaoAgente(Guid SessaoId, string Status, string? Mensagem, string? UsuarioLocal, bool ControleRetirado = false);
 
 public static class TiposSinal
 {

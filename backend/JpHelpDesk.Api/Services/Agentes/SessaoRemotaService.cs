@@ -114,6 +114,7 @@ public class SessaoRemotaService(
             Modo = ModoSessaoRemota.Assistido,
             Status = StatusSessaoRemota.Solicitada,
             Motivo = motivo,
+            Controle = request.Controle,
             ConexaoAgenteId = conexaoAgente,
             ConexaoTecnicoId = conexaoTecnico,
             SolicitadaEm = agora,
@@ -132,12 +133,12 @@ public class SessaoRemotaService(
         }
 
         await auditoria.RegistrarAsync(AcoesAuditoria.SessaoRemotaSolicitada,
-            $"Acesso remoto assistido a '{dispositivo.Hostname}' pedido por {usuario.Nome}. Motivo: {Resumir(motivo, 300)}",
+            $"Acesso remoto assistido ({DescreverModo(sessao)}) a '{dispositivo.Hostname}' pedido por {usuario.Nome}. Motivo: {Resumir(motivo, 300)}",
             usuario.Id, dispositivoId, ip, cancellationToken);
 
         var servidores = servidoresIce.Para(sessao.Id);
         await hubAgentes.Clients.Client(conexaoAgente).SendAsync(MensagemIniciarSessao,
-            new SessaoParaAgente(sessao.Id, usuario.Nome, motivo, servidores), cancellationToken);
+            new SessaoParaAgente(sessao.Id, usuario.Nome, motivo, servidores, sessao.Controle), cancellationToken);
 
         // A conexão pode ter caído entre a escolha e o envio: aí ninguém vai responder.
         if (!conexoes.EstaConectada(dispositivoId, conexaoAgente))
@@ -197,6 +198,14 @@ public class SessaoRemotaService(
         }
 
         var sessao = await ObterDoAgenteAsync(dispositivoId, atualizacao.SessaoId!.Value, cancellationToken);
+
+        // "Só ver" na barra: a sessão continua ATIVA, sem controle. Só vale uma vez e só se o controle foi pedido.
+        if (atualizacao.ControleRetirado)
+        {
+            await RetirarControleAsync(sessao, novo, cancellationToken);
+            return;
+        }
+
         if (!sessao.Status.EmAndamento() || (novo.EmAndamento() && novo <= sessao.Status))
         {
             return; // já terminou, ou aviso fora de ordem
@@ -221,7 +230,7 @@ public class SessaoRemotaService(
                 sessao.AceitaEm = agora;
                 await sessoes.SalvarAlteracoesAsync(cancellationToken);
                 await auditoria.RegistrarAsync(AcoesAuditoria.SessaoRemotaAceita,
-                    $"Acesso remoto de {sessao.Usuario.Nome} a '{sessao.Dispositivo.Hostname}' permitido por {local}.",
+                    $"Acesso remoto ({DescreverModo(sessao)}) de {sessao.Usuario.Nome} a '{sessao.Dispositivo.Hostname}' permitido por {local}.",
                     null, sessao.DispositivoId, null, cancellationToken);
                 break;
 
@@ -279,6 +288,24 @@ public class SessaoRemotaService(
     }
 
     // ---------- Apoio ----------
+
+    private async Task RetirarControleAsync(SessaoRemota sessao, StatusSessaoRemota informado, CancellationToken cancellationToken)
+    {
+        if (informado != StatusSessaoRemota.Ativa || sessao.Status != StatusSessaoRemota.Ativa
+            || !sessao.Controle || sessao.ControleRetiradoEm is not null)
+        {
+            return; // sem controle para tirar, ou aviso repetido/fora de hora
+        }
+
+        sessao.ControleRetiradoEm = timeProvider.GetUtcNow();
+        await sessoes.SalvarAlteracoesAsync(cancellationToken);
+        await auditoria.RegistrarAsync(AcoesAuditoria.SessaoRemotaControleRetirado,
+            $"{sessao.UsuarioLocal ?? "O usuário do computador"} clicou \"Só ver\": {sessao.Usuario.Nome} continua vendo '{sessao.Dispositivo.Hostname}', sem mouse e teclado.",
+            null, sessao.DispositivoId, null, cancellationToken);
+        await AvisarTecnicoAsync(sessao, cancellationToken);
+    }
+
+    private static string DescreverModo(SessaoRemota sessao) => sessao.Controle ? "ver e controlar" : "só ver";
 
     private async Task<Usuario> ObterTecnicoAsync(int usuarioId, CancellationToken cancellationToken)
     {

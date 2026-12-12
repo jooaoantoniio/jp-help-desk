@@ -64,7 +64,7 @@ Os comandos rodam como **SYSTEM**:
 Cada comando fica no Event Log (Application, fonte "JP Help Desk Agent") e no log local, com id, shell e texto no
 início e status no fim. Regras e limitações: [ADR-014](../docs/remote-management/decisoes.md).
 
-## Acesso remoto (Fase 4, em andamento: visualização pronta, controle na parte 3)
+## Acesso remoto (Fase 4, em andamento: ver e controlar prontos; não assistido na parte 4)
 
 O serviço roda na sessão 0, que não tem tela. Para ver e controlar a tela do usuário, o serviço inicia o próprio
 executável na sessão do usuário: `JpHelpDesk.Agent.exe sessao-helper <pipe>`. Esse processo captura a tela, codifica
@@ -73,17 +73,24 @@ executado à mão: sem o serviço do outro lado do pipe, ele encerra em 10 s.
 
 Como funciona hoje (assistido):
 
-1. O técnico pede pela aba "Acesso remoto" com um motivo.
-2. O serviço pergunta ao usuário logado por uma janela do Windows (Sim/Não, padrão Não). Sem resposta em 60 s, o
-   pedido é negado. Sem usuário logado, é recusado.
+1. O técnico pede pela aba "Acesso remoto" com um motivo, escolhendo "Ver" ou "Ver e controlar".
+2. O serviço pergunta ao usuário logado por uma janela do Windows (Sim/Não, padrão Não), dizendo qual dos dois. Sem
+   resposta em 60 s, o pedido é negado. Sem usuário logado, é recusado.
 3. Com "Sim", o serviço inicia o helper. O helper abre a barra no alto da tela ("Acesso remoto: <técnico> está vendo
-   esta tela" e o botão "Encerrar") **antes** do primeiro quadro. Se a barra não abrir, nada é transmitido.
-4. O vídeo vai por WebRTC direto ao navegador do técnico (ou pelo TURN). A API só repassa a sinalização.
+   esta tela", ou "está CONTROLANDO", e o botão "Encerrar") **antes** do primeiro quadro. Se a barra não abrir, nada
+   é transmitido.
+4. O vídeo, com o cursor desenhado, vai por WebRTC direto ao navegador do técnico (ou pelo TURN). A API só repassa a
+   sinalização.
+   - Com controle, o mouse e o teclado do técnico chegam por um canal de dados que **só o agente abre**. Cada
+     mensagem é conferida e limitada (250/s) e o helper as aplica com `SendInput` (teclas por scancode: vale o
+     layout deste computador).
+   - O botão **"Só ver"** da barra tira o controle na hora: tudo é solto, nada mais é aplicado, e o técnico é avisado.
+   - Janelas abertas como administrador e a tela do UAC/Ctrl+Alt+Del não recebem o controle (parte 4).
 5. O fim pode vir do técnico, da barra, do navegador fechado ou da queda da conexão. A barra some e tudo fica no
    Event Log, no log local e na auditoria do servidor.
 
 Modelo de acesso (aceite do usuário ou trava local + permissão, barra sempre visível) e detalhes técnicos:
-[ADR-015 e ADR-016](../docs/remote-management/decisoes.md).
+[ADR-015, ADR-016 e ADR-017](../docs/remote-management/decisoes.md).
 
 ## Rodar em desenvolvimento (sem administrador)
 

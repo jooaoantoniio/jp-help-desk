@@ -560,6 +560,12 @@ namespace JpHelpDesk.Api.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<bool>("Controle")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset?>("ControleRetiradoEm")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<Guid>("DispositivoId")
                         .HasColumnType("uniqueidentifier");
 

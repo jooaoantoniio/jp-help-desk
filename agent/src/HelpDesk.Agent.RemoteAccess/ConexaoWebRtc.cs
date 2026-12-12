@@ -1,3 +1,4 @@
+using System.Text;
 using HelpDesk.Agent.Core.Contratos;
 using Microsoft.Extensions.Logging;
 using SIPSorcery.Net;
@@ -24,7 +25,13 @@ public interface IConexaoVideo : IDisposable
     /// <summary>O navegador pediu um quadro-chave (RTCP PLI/FIR: entrou agora ou perdeu pacotes).</summary>
     event Action? QuadroChavePedido;
 
-    /// <summary>Cria a oferta SDP (só envio de vídeo H.264).</summary>
+    /// <summary>Mensagem de mouse/teclado do navegador (texto bruto, ainda não validado). Só existe com controle.</summary>
+    event Action<string>? EntradaRecebida;
+
+    /// <summary>O canal de entrada fechou (o navegador saiu ou parou de controlar): soltar o que estiver pressionado.</summary>
+    event Action? EntradaEncerrada;
+
+    /// <summary>Cria a oferta SDP (envio de vídeo H.264 e, com controle, o canal de dados "entrada").</summary>
     Task<string> CriarOfertaAsync();
 
     /// <exception cref="SinalInvalidoException">Resposta que não combina com a oferta.</exception>
@@ -39,11 +46,16 @@ public interface IConexaoVideo : IDisposable
 public sealed class SinalInvalidoException(string mensagem) : Exception(mensagem);
 
 /// <summary>
-/// WebRTC com SIPSorcery: uma trilha de vídeo H.264 só de envio, sem áudio e sem canal de dados. A mídia sai cifrada
-/// por DTLS-SRTP direto para o navegador (ou pelo TURN, que só retransmite pacotes cifrados).
+/// WebRTC com SIPSorcery: uma trilha de vídeo H.264 só de envio, sem áudio. Com controle, também o canal de dados
+/// "entrada" (SCTP sobre DTLS, cifrado como o vídeo) para mouse e teclado — criado pelo agente; canais abertos pelo
+/// navegador são fechados. A mídia sai cifrada por DTLS-SRTP direto para o navegador (ou pelo TURN, que só retransmite
+/// pacotes cifrados).
 /// </summary>
 public sealed class ConexaoWebRtc : IConexaoVideo
 {
+    /// <summary>Nome do canal de dados de mouse e teclado.</summary>
+    public const string NomeCanalEntrada = "entrada";
+
     /// <summary>
     /// H.264 Constrained Baseline (o que o codificador gera) em packetization-mode 1, o par que todos os navegadores
     /// aceitam. O nível anunciado é o 3.1 (42e01f), o mais comum; os navegadores decodificam níveis maiores
@@ -55,15 +67,21 @@ public sealed class ConexaoWebRtc : IConexaoVideo
 
     private readonly RTCPeerConnection _pc;
     private readonly ILogger _logger;
+    private readonly bool _controle;
+    private RTCDataChannel? _canalEntrada;
     private int _encerrada;
 
     public event Action<SinalSessaoRemota>? CandidatoLocal;
     public event Action<EstadoConexaoVideo>? EstadoAlterado;
     public event Action? QuadroChavePedido;
+    public event Action<string>? EntradaRecebida;
+    public event Action? EntradaEncerrada;
 
-    public ConexaoWebRtc(Guid sessaoId, IReadOnlyList<ServidorIce> servidores, ILogger logger)
+    /// <param name="controle">O usuário permitiu mouse e teclado: cria o canal "entrada" na oferta.</param>
+    public ConexaoWebRtc(Guid sessaoId, IReadOnlyList<ServidorIce> servidores, ILogger logger, bool controle = false)
     {
         _logger = logger;
+        _controle = controle;
         _pc = new RTCPeerConnection(new RTCConfiguration { iceServers = ServidoresAceitos(servidores) });
 
         var formato = new VideoFormat(VideoCodecsEnum.H264, TipoPayloadH264, VideoFormat.DEFAULT_CLOCK_RATE, ParametrosH264);
@@ -96,6 +114,13 @@ public sealed class ConexaoWebRtc : IConexaoVideo
             }
         };
 
+        // O navegador não abre canais: só o "entrada" do próprio agente existe.
+        _pc.ondatachannel += canal =>
+        {
+            _logger.LogWarning("Canal de dados \"{Canal}\" aberto pelo navegador na sessão {SessaoId}: fechado.", canal.label, sessaoId);
+            canal.close();
+        };
+
         _pc.OnReceiveReport += (_, midia, pacote) =>
         {
             if (midia == SDPMediaTypesEnum.video && pacote.FeedbackMessages?.Any(PedeQuadroChave) == true)
@@ -124,6 +149,19 @@ public sealed class ConexaoWebRtc : IConexaoVideo
 
     public async Task<string> CriarOfertaAsync()
     {
+        if (_controle && _canalEntrada is null)
+        {
+            _canalEntrada = await _pc.createDataChannel(NomeCanalEntrada, new RTCDataChannelInit { ordered = true });
+            _canalEntrada.onmessage += (_, protocolo, dados) =>
+            {
+                if (protocolo == DataChannelPayloadProtocols.WebRTC_String && dados.Length <= ProtocoloEntrada.TamanhoMaximo)
+                {
+                    EntradaRecebida?.Invoke(Encoding.UTF8.GetString(dados));
+                }
+            };
+            _canalEntrada.onclose += () => EntradaEncerrada?.Invoke();
+        }
+
         var oferta = _pc.createOffer();
         await _pc.setLocalDescription(oferta);
         return oferta.sdp;

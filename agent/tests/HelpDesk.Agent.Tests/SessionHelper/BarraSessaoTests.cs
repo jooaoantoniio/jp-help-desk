@@ -45,6 +45,36 @@ public partial class BarraSessaoTests
         Assert.False(IsWindow(janela));
     }
 
+    [Fact]
+    public void Sem_controle_nao_ha_botao_so_ver()
+    {
+        using var barra = Abrir(() => { });
+
+        Assert.Equal(0, FindWindowExW(barra.Janela, 0, "Button", "Só ver"));
+    }
+
+    [Fact]
+    public void Com_controle_diz_controlando_e_so_ver_tira_o_controle_uma_vez_sem_fechar_a_barra()
+    {
+        Assert.SkipWhen(Process.GetCurrentProcess().SessionId == 0, "Sessão 0 não tem área de trabalho visível.");
+        var retiradas = 0;
+        var encerradas = 0;
+        using var barra = new BarraSessao("Ana Técnica", () => encerradas++, () => Interlocked.Increment(ref retiradas));
+        Assert.Contains("Ana Técnica está CONTROLANDO esta tela", TextosDosFilhos(barra.Janela));
+
+        var soVer = FindWindowExW(barra.Janela, 0, "Button", "Só ver");
+        Assert.NotEqual(0, soVer);
+        SendMessageW(soVer, BmClick, 0, 0);
+        SendMessageW(soVer, BmClick, 0, 0);
+
+        Assert.Equal(1, retiradas);
+        Assert.Equal(0, encerradas);
+        Assert.False(IsWindowVisible(soVer));
+        Assert.Contains("Ana Técnica está vendo esta tela", TextosDosFilhos(barra.Janela));
+        Assert.Equal("Acesso remoto: Ana Técnica está vendo esta tela", barra.Texto);
+        Assert.True(IsWindowVisible(barra.Janela)); // a sessão continua, com a barra
+    }
+
     private static string TextosDosFilhos(nint janela)
     {
         var textos = new List<string>();

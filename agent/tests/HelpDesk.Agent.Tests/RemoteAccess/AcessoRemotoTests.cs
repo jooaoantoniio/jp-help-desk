@@ -4,6 +4,7 @@ using HelpDesk.Agent.RemoteAccess;
 using HelpDesk.Agent.SessionHelper;
 using HelpDesk.Agent.SessionHelper.Barra;
 using HelpDesk.Agent.SessionHelper.Captura;
+using HelpDesk.Agent.SessionHelper.Entrada;
 using HelpDesk.Agent.SessionHelper.Ipc;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -72,9 +73,11 @@ public class AcessoRemotoTests
         public void Dispose() { }
     }
 
-    private sealed class BarraFalsa(Action aoEncerrar, Lancador lancador) : IBarraSessao
+    private sealed class BarraFalsa(Action aoEncerrar, Action? aoRetirarControle, Lancador lancador) : IBarraSessao
     {
+        public bool TemSoVer => aoRetirarControle is not null;
         public void ClicarEncerrar() => aoEncerrar();
+        public void ClicarSoVer() => aoRetirarControle!();
         public void Dispose() => lancador.BarraAberta = false;
     }
 
@@ -84,6 +87,7 @@ public class AcessoRemotoTests
         public int Iniciados;
         public volatile bool BarraAberta;
         public BarraFalsa? Barra;
+        public InjetorDeTeste? Injetor;
         public ConcurrentQueue<bool> Chaves { get; } = new();
         public Task<int>? Execucao;
 
@@ -94,11 +98,12 @@ public class AcessoRemotoTests
                 () => [new MonitorSessao(0, @"\\.\DISPLAY1", 0, 0, 64, 48, true)],
                 _ => new CapturaFalsa(),
                 (_, _, _, _) => new CodificadorFalso(Chaves),
-                (_, aoEncerrar) =>
+                (_, aoEncerrar, aoRetirarControle) =>
                 {
                     BarraAberta = true;
-                    return Barra = new BarraFalsa(aoEncerrar, this);
+                    return Barra = new BarraFalsa(aoEncerrar, aoRetirarControle, this);
                 },
+                _ => Injetor = new InjetorDeTeste(),
                 TimeProvider.System);
 
             Execucao = Task.Run(async () =>
@@ -123,6 +128,8 @@ public class AcessoRemotoTests
         public event Action<SinalSessaoRemota>? CandidatoLocal;
         public event Action<EstadoConexaoVideo>? EstadoAlterado;
         public event Action? QuadroChavePedido;
+        public event Action<string>? EntradaRecebida;
+        public event Action? EntradaEncerrada;
 
         public ConcurrentQueue<(uint Duracao, byte[] Quadro)> Quadros { get; } = new();
         public string? Resposta;
@@ -149,6 +156,8 @@ public class AcessoRemotoTests
         public void Conectar() => EstadoAlterado?.Invoke(EstadoConexaoVideo.Conectada);
         public void Fechar() => EstadoAlterado?.Invoke(EstadoConexaoVideo.Encerrada);
         public void PedirChave() => QuadroChavePedido?.Invoke();
+        public void Entrada(string json) => EntradaRecebida?.Invoke(json);
+        public void FecharEntrada() => EntradaEncerrada?.Invoke();
         public void Dispose() => Descartada = true;
     }
 
@@ -161,7 +170,7 @@ public class AcessoRemotoTests
         public CancellationTokenSource Conexao { get; } = new();
         public AcessoRemoto Acesso { get; }
 
-        public Cenario() => Acesso = new AcessoRemoto(Ambiente, Lancador, (_, _) => Video, TimeProvider.System, NullLogger<AcessoRemoto>.Instance);
+        public Cenario() => Acesso = new AcessoRemoto(Ambiente, Lancador, _ => Video, TimeProvider.System, NullLogger<AcessoRemoto>.Instance);
 
         public void Receber(SessaoRemotaAgente? pedido = null) => Acesso.Receber(pedido ?? Pedido, Canal, Conexao.Token);
 
@@ -367,6 +376,131 @@ public class AcessoRemotoTests
 
         Assert.Equal(StatusSessaoAgente.Encerrada, final.Status);
         Assert.False(c.Lancador.BarraAberta);
+    }
+
+    // ---------- Controle (mouse e teclado, parte 3) ----------
+
+    private static readonly SessaoRemotaAgente PedidoControle = Pedido with { SessaoId = Guid.NewGuid(), Controle = true };
+
+    private static async Task<Cenario> AtivaAsync(SessaoRemotaAgente pedido)
+    {
+        var c = new Cenario();
+        c.Receber(pedido);
+        await Esperar.AteAsync(() => c.Canal.Sinais.Any(s => s.Tipo == TiposSinal.Oferta), Limite);
+        c.Video.Conectar();
+        await c.EsperarStatusAsync(StatusSessaoAgente.Ativa);
+        return c;
+    }
+
+    [Fact]
+    public void Pedido_com_controle_diz_ver_e_controlar_e_explica_o_so_ver()
+    {
+        var texto = AcessoRemoto.TextoPedido(PedidoControle);
+
+        Assert.Contains("VER E CONTROLAR (mouse e teclado)", texto);
+        Assert.Contains("\"Só ver\"", texto);
+        Assert.DoesNotContain("VER E CONTROLAR", AcessoRemoto.TextoPedido(Pedido));
+    }
+
+    [Fact]
+    public async Task Com_controle_mouse_e_teclado_validos_chegam_ao_helper_em_ordem_e_o_resto_e_descartado()
+    {
+        var c = await AtivaAsync(PedidoControle);
+        Assert.True(c.Lancador.Barra!.TemSoVer);
+
+        c.Video.Entrada("""{"t":"k","c":"ShiftLeft","d":true}""");
+        c.Video.Entrada("""{"t":"m","x":0.5,"y":1}""");
+        c.Video.Entrada("""{"t":"x"}""");                               // tipo desconhecido
+        c.Video.Entrada("""{"t":"m","x":1.5,"y":0}""");                 // fora da imagem
+        c.Video.Entrada("""{"t":"k","c":"CtrlAltDel","d":true}""");      // tecla que não existe
+        c.Video.Entrada("""{"t":"b","b":0,"d":true,"x":0,"y":0}""");
+        c.Video.Entrada("""{"t":"b","b":0,"d":false,"x":0,"y":0}""");
+        c.Video.Entrada("""{"t":"k","c":"ShiftLeft","d":false}""");
+
+        await Esperar.AteAsync(() => c.Lancador.Injetor!.Aplicados.Count == 5, Limite);
+        Assert.Equal(
+        [
+            EventoEntrada.Tecla(0x2A, true),
+            EventoEntrada.Mover(32768, 65535),
+            EventoEntrada.Botao(BotaoMouse.Esquerdo, true, 0, 0),
+            EventoEntrada.Botao(BotaoMouse.Esquerdo, false, 0, 0),
+            EventoEntrada.Tecla(0x2A, false),
+        ], c.Lancador.Injetor!.Aplicados);
+
+        c.Acesso.Encerrar(PedidoControle.SessaoId);
+        await c.FinalAsync();
+        Assert.True(c.Lancador.Injetor.Solturas >= 1); // fim da sessão solta tudo
+    }
+
+    [Fact]
+    public async Task Sem_pedido_de_controle_nenhuma_entrada_e_aplicada()
+    {
+        var c = await AtivaAsync(Pedido);
+        Assert.False(c.Lancador.Barra!.TemSoVer);
+
+        c.Video.Entrada("""{"t":"k","c":"KeyA","d":true}""");
+        c.Video.Entrada("""{"t":"m","x":0.5,"y":0.5}""");
+        await Task.Delay(300);
+
+        Assert.Null(c.Lancador.Injetor); // nem foi criado
+        c.Acesso.Encerrar(Pedido.SessaoId);
+        await c.FinalAsync();
+    }
+
+    [Fact]
+    public async Task So_ver_na_barra_desliga_o_controle_avisa_o_servidor_e_a_sessao_continua()
+    {
+        var c = await AtivaAsync(PedidoControle);
+        c.Video.Entrada("""{"t":"k","c":"KeyA","d":true}""");
+        await Esperar.AteAsync(() => c.Lancador.Injetor!.Aplicados.Count == 1, Limite);
+
+        c.Lancador.Barra!.ClicarSoVer();
+
+        await Esperar.AteAsync(() => c.Canal.Atualizacoes.Any(a => a.ControleRetirado), Limite);
+        var aviso = c.Canal.Atualizacoes.Single(a => a.ControleRetirado);
+        Assert.Equal(StatusSessaoAgente.Ativa, aviso.Status);
+        Assert.Contains(@"EMPRESA\joao tirou o controle", aviso.Mensagem);
+        Assert.True(c.Lancador.Injetor!.Solturas >= 1); // o "A" pressionado foi solto
+
+        c.Video.Entrada("""{"t":"k","c":"KeyB","d":true}""");
+        await Task.Delay(300);
+        Assert.Single(c.Lancador.Injetor.Aplicados); // nada depois do "Só ver"
+        Assert.False(c.Canal.Atualizacoes.Last().Status is StatusSessaoAgente.Encerrada); // continua vendo
+
+        c.Acesso.Encerrar(PedidoControle.SessaoId);
+        Assert.Equal(StatusSessaoAgente.Encerrada, (await c.FinalAsync()).Status);
+    }
+
+    [Fact]
+    public async Task Canal_de_entrada_fechado_solta_o_que_estava_pressionado()
+    {
+        var c = await AtivaAsync(PedidoControle);
+        c.Video.Entrada("""{"t":"k","c":"ControlLeft","d":true}""");
+        await Esperar.AteAsync(() => c.Lancador.Injetor!.Aplicados.Count == 1, Limite);
+
+        c.Video.FecharEntrada();
+
+        await Esperar.AteAsync(() => c.Lancador.Injetor!.Aplicados.Any(e => e.Tipo == TipoEntrada.SoltarTudo), Limite);
+        c.Acesso.Encerrar(PedidoControle.SessaoId);
+        await c.FinalAsync();
+    }
+
+    [Fact]
+    public async Task Rajada_de_movimentos_e_limitada_mas_soltar_tecla_sempre_passa()
+    {
+        var c = await AtivaAsync(PedidoControle);
+        c.Video.Entrada("""{"t":"k","c":"KeyA","d":true}""");
+        for (var i = 0; i < 2000; i++)
+        {
+            c.Video.Entrada("""{"t":"m","x":0.1,"y":0.1}""");
+        }
+        c.Video.Entrada("""{"t":"k","c":"KeyA","d":false}""");
+
+        await Esperar.AteAsync(() => c.Lancador.Injetor!.Aplicados.Any(e => e is { Tipo: TipoEntrada.Tecla, Pressionado: false }), Limite);
+        Assert.True(c.Lancador.Injetor!.Aplicados.Count(e => e.Tipo == TipoEntrada.Mover) <= LimiteEventos.PadraoPorSegundo + 10);
+
+        c.Acesso.Encerrar(PedidoControle.SessaoId);
+        await c.FinalAsync();
     }
 
     [Theory]

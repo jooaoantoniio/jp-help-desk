@@ -21,6 +21,12 @@ public interface ICapturaTela : IDisposable
     /// <c>false</c> se a tela não mudou nesse tempo (a imagem anterior continua válida).
     /// </summary>
     bool Capturar(int esperaMs);
+
+    /// <summary>Ponteiro do mouse visível neste monitor (<c>null</c>: escondido ou em outro monitor).</summary>
+    PonteiroTela? Ponteiro => null;
+
+    /// <summary>Muda sempre que o ponteiro se move, muda de forma ou some (para redesenhar sem a tela mudar).</summary>
+    int VersaoPonteiro => 0;
 }
 
 /// <summary>A captura não é possível nesta sessão (sem área de trabalho interativa, driver sem suporte, etc.).</summary>
@@ -29,7 +35,7 @@ public sealed class CapturaIndisponivelException(string mensagem, Exception? int
 /// <summary>
 /// Captura por DXGI Desktop Duplication: o Windows entrega só quando a tela muda, direto da placa de vídeo, com
 /// custo baixo. Precisa rodar na sessão do usuário (a sessão 0 do serviço não tem tela). A imagem não inclui o
-/// ponteiro do mouse. Ao trocar de resolução ou de área de trabalho, a duplicação é recriada sozinha.
+/// ponteiro do mouse: a posição e a forma vêm à parte (<see cref="Ponteiro"/>) e o helper o desenha. Ao trocar de resolução ou de área de trabalho, a duplicação é recriada sozinha.
 /// </summary>
 public sealed partial class CapturaTela : ICapturaTela
 {
@@ -42,11 +48,15 @@ public sealed partial class CapturaTela : ICapturaTela
     private IDXGIOutputDuplication? _duplicacao;
     private ID3D11Texture2D? _intermediaria;
     private byte[] _imagem = [];
+    private (int X, int Y, bool Visivel) _posicaoPonteiro;
+    private FormaPonteiro? _formaPonteiro;
 
     public int Largura { get; private set; }
     public int Altura { get; private set; }
     public int Passo => Largura * 4;
     public ReadOnlySpan<byte> Imagem => _imagem;
+    public PonteiroTela? Ponteiro { get; private set; }
+    public int VersaoPonteiro { get; private set; }
 
     public CapturaTela(int indiceMonitor)
     {
@@ -95,6 +105,8 @@ public sealed partial class CapturaTela : ICapturaTela
 
         try
         {
+            AtualizarPonteiro(info);
+
             // LastPresentTime = 0: nenhuma imagem nova (só o mouse mexeu, ou o primeiro quadro, que vem vazio).
             if (info.LastPresentTime == 0)
             {
@@ -126,6 +138,38 @@ public sealed partial class CapturaTela : ICapturaTela
             recurso.Dispose();
             _duplicacao.ReleaseFrame();
         }
+    }
+
+    /// <summary>
+    /// O Windows só informa o ponteiro quando ele muda (LastMouseUpdateTime ≠ 0): a posição vem na hora; a forma só
+    /// quando muda (seta → mão → texto) e é lida com GetFramePointerShape.
+    /// </summary>
+    private void AtualizarPonteiro(OutduplFrameInfo info)
+    {
+        if (info.LastMouseUpdateTime == 0)
+        {
+            return;
+        }
+
+        _posicaoPonteiro = (info.PointerPosition.Position.X, info.PointerPosition.Position.Y, info.PointerPosition.Visible);
+        if (info.PointerShapeBufferSize > 0)
+        {
+            var dados = new byte[info.PointerShapeBufferSize];
+            unsafe
+            {
+                fixed (byte* p = dados)
+                {
+                    var r = _duplicacao!.GetFramePointerShape(info.PointerShapeBufferSize, (nint)p, out _, out var forma);
+                    if (r.Success && Enum.IsDefined((TipoFormaPonteiro)forma.Type) && forma.Width > 0 && forma.Height > 0)
+                    {
+                        _formaPonteiro = new FormaPonteiro((TipoFormaPonteiro)forma.Type, (int)forma.Width, (int)forma.Height, (int)forma.Pitch, dados);
+                    }
+                }
+            }
+        }
+
+        Ponteiro = _posicaoPonteiro.Visivel && _formaPonteiro is { } f ? new PonteiroTela(_posicaoPonteiro.X, _posicaoPonteiro.Y, f) : null;
+        VersaoPonteiro++;
     }
 
     private void Iniciar()
@@ -236,7 +280,7 @@ public sealed partial class CapturaTela : ICapturaTela
     /// 1280x720 para uma tela 1920x1080 — e o clique do técnico cairia no lugar errado. Vale para o processo todo;
     /// se já estiver definido (manifesto ou chamada anterior), o Windows mantém o que está.
     /// </summary>
-    private static void GarantirPixelsFisicos() => _ = SetProcessDpiAwarenessContext(DpiPorMonitorV2);
+    internal static void GarantirPixelsFisicos() => _ = SetProcessDpiAwarenessContext(DpiPorMonitorV2);
 
     private static readonly nint DpiPorMonitorV2 = -4; // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 

@@ -21,12 +21,14 @@ public class ConexaoWebRtcTests
         public RTCPeerConnection Pc { get; } = new();
         public ConcurrentQueue<byte[]> Quadros { get; } = new();
         public TaskCompletionSource Conectado { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<RTCDataChannel> CanalRecebido { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Navegador()
         {
             var formato = new VideoFormat(VideoCodecsEnum.H264, ConexaoWebRtc.TipoPayloadH264, VideoFormat.DEFAULT_CLOCK_RATE, ConexaoWebRtc.ParametrosH264);
             Pc.addTrack(new MediaStreamTrack(formato, MediaStreamStatusEnum.RecvOnly));
             Pc.OnVideoFrameReceived += (_, _, quadro, _) => Quadros.Enqueue(quadro);
+            Pc.ondatachannel += canal => CanalRecebido.TrySetResult(canal);
             Pc.onconnectionstatechange += e =>
             {
                 if (e == RTCPeerConnectionState.connected)
@@ -43,9 +45,9 @@ public class ConexaoWebRtcTests
         }
     }
 
-    private static async Task<(ConexaoWebRtc Agente, Navegador Navegador, TaskCompletionSource AgenteConectado)> ConectarAsync()
+    private static async Task<(ConexaoWebRtc Agente, Navegador Navegador, TaskCompletionSource AgenteConectado)> ConectarAsync(bool controle = false, Microsoft.Extensions.Logging.ILogger? logger = null)
     {
-        var agente = new ConexaoWebRtc(Guid.NewGuid(), [], NullLogger.Instance);
+        var agente = new ConexaoWebRtc(Guid.NewGuid(), [], logger ?? NullLogger.Instance, controle);
         var navegador = new Navegador();
         var agenteConectado = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         agente.EstadoAlterado += e =>
@@ -75,6 +77,7 @@ public class ConexaoWebRtcTests
         Assert.Contains("packetization-mode=1", oferta);
         Assert.Contains("a=sendonly", oferta);
         Assert.DoesNotContain("m=audio", oferta);
+        Assert.Equal(controle, oferta.Contains("m=application")); // canal de dados só com controle
 
         Assert.Equal(SetDescriptionResultEnum.OK, navegador.Pc.setRemoteDescription(new RTCSessionDescriptionInit { type = RTCSdpType.offer, sdp = oferta }));
         var resposta = navegador.Pc.createAnswer();
@@ -165,5 +168,56 @@ public class ConexaoWebRtcTests
         Assert.Equal(["stun:stun.exemplo:3478", "turn:turn.exemplo:3478?transport=udp"], aceitos.Select(s => s.urls));
         Assert.Equal("1700000000:sessao", aceitos[1].username);
         Assert.Equal("segredo", aceitos[1].credential);
+    }
+    [Fact]
+    public async Task Com_controle_o_navegador_recebe_o_canal_entrada_e_as_mensagens_chegam_ao_agente()
+    {
+        var (agente, navegador, _) = await ConectarAsync(controle: true);
+        using (agente)
+        using (navegador)
+        {
+            var recebidas = new ConcurrentQueue<string>();
+            agente.EntradaRecebida += recebidas.Enqueue;
+
+            var canal = await navegador.CanalRecebido.Task.WaitAsync(Limite);
+            Assert.Equal(ConexaoWebRtc.NomeCanalEntrada, canal.label);
+            await Esperar.AteAsync(() => canal.readyState == RTCDataChannelState.open, Limite);
+
+            canal.send("""{"t":"k","c":"KeyA","d":true}""");
+            canal.send("""{"t":"m","x":0.5,"y":0.5}""");
+            canal.send(new string('x', ProtocoloEntrada.TamanhoMaximo + 1)); // grande demais: nem chega a ser lida
+
+            await Esperar.AteAsync(() => recebidas.Count >= 2, Limite);
+            await Task.Delay(200);
+            Assert.Equal(["""{"t":"k","c":"KeyA","d":true}""", """{"t":"m","x":0.5,"y":0.5}"""], recebidas);
+        }
+    }
+
+    [Fact]
+    public async Task Canal_aberto_pelo_navegador_e_recusado_e_suas_mensagens_nunca_viram_entrada()
+    {
+        var log = new LoggerDeTeste();
+        var (agente, navegador, _) = await ConectarAsync(controle: true, log);
+        using (agente)
+        using (navegador)
+        {
+            var recebidas = 0;
+            agente.EntradaRecebida += _ => Interlocked.Increment(ref recebidas);
+            await navegador.CanalRecebido.Task.WaitAsync(Limite);
+
+            var intruso = await navegador.Pc.createDataChannel("outro-canal");
+            await Esperar.AteAsync(() => log.Mensagens.Any(m =>
+                m.Nivel == Microsoft.Extensions.Logging.LogLevel.Warning && m.Texto.Contains("outro-canal")), Limite);
+
+            // O SIPSorcery não propaga o "fechado" ao outro lado; mesmo que a mensagem saia, ela não vira entrada:
+            // só o canal "entrada" criado pelo agente é ouvido.
+            if (intruso.readyState == RTCDataChannelState.open)
+            {
+                intruso.send("""{"t":"k","c":"KeyA","d":true}""");
+            }
+            await Task.Delay(500);
+
+            Assert.Equal(0, recebidas); // mensagem em outro canal nunca vira entrada
+        }
     }
 }

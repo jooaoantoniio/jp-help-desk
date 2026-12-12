@@ -18,6 +18,12 @@ public class IniciarSessaoRemotaRequest
     [TamanhoTexto(LimitesSessaoRemota.MaximoCaracteresMotivo, MinimumLength = LimitesSessaoRemota.MinimoCaracteresMotivo,
         ErrorMessage = "O motivo deve ter entre 5 e 500 caracteres.")]
     public string Motivo { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Pedir também mouse e teclado. O pedido ao usuário diz "ver e controlar"; sem isso, o agente não aceita entrada
+    /// nenhuma (ADR-017).
+    /// </summary>
+    public bool Controle { get; set; }
 }
 
 /// <summary>Sinalização WebRTC (do navegador para o agente, ou do agente para o navegador).</summary>
@@ -61,6 +67,8 @@ public record SessaoRemotaResponse(
     ModoSessaoRemota Modo,
     StatusSessaoRemota Status,
     string Motivo,
+    bool Controle,
+    DateTimeOffset? ControleRetiradoEm,
     string? UsuarioLocal,
     string? Mensagem,
     ReferenciaResponse Usuario,
@@ -71,7 +79,7 @@ public record SessaoRemotaResponse(
     DateTimeOffset? EncerradaEm)
 {
     public static SessaoRemotaResponse FromEntity(SessaoRemota s) => new(
-        s.Id, s.DispositivoId, s.Dispositivo.Hostname, s.Modo, s.Status, s.Motivo, s.UsuarioLocal, s.Mensagem,
+        s.Id, s.DispositivoId, s.Dispositivo.Hostname, s.Modo, s.Status, s.Motivo, s.Controle, s.ControleRetiradoEm, s.UsuarioLocal, s.Mensagem,
         new ReferenciaResponse(s.Usuario.Id, s.Usuario.Nome),
         s.EncerradaPor is null ? null : new ReferenciaResponse(s.EncerradaPor.Id, s.EncerradaPor.Nome),
         s.SolicitadaEm, s.AceitaEm, s.IniciadaEm, s.EncerradaEm);
@@ -80,7 +88,7 @@ public record SessaoRemotaResponse(
 // ---------- Agente (hub /hubs/agentes) ----------
 
 /// <summary>Mensagem "IniciarSessaoRemota" (espelha HelpDesk.Agent.Core.Contratos.SessaoRemotaAgente).</summary>
-public record SessaoParaAgente(Guid SessaoId, string NomeTecnico, string Motivo, IReadOnlyList<ServidorIceResponse> ServidoresIce);
+public record SessaoParaAgente(Guid SessaoId, string NomeTecnico, string Motivo, IReadOnlyList<ServidorIceResponse> ServidoresIce, bool Controle);
 
 /// <summary>Mensagem "SinalSessaoRemota" (espelha HelpDesk.Agent.Core.Contratos.SinalSessaoRemota).</summary>
 public record SinalParaAgente(Guid SessaoId, string Tipo, string? Sdp, string? Candidato, string? SdpMid, int? SdpMLineIndex);
@@ -101,6 +109,9 @@ public class AtualizacaoSessaoAgente
 
     [StringLength(200)]
     public string? UsuarioLocal { get; set; }
+
+    /// <summary>O usuário clicou "Só ver" na barra: a sessão segue ativa sem mouse e teclado do técnico.</summary>
+    public bool ControleRetirado { get; set; }
 }
 
 public static class TiposSinal

@@ -147,6 +147,129 @@ describe('AcessoRemotoDispositivo', () => {
     play.mockRestore();
   });
 
+  describe('ver e controlar', () => {
+    /** Vídeo 1920x1080 numa caixa 1000x1000 (faixas pretas de 218,75 px em cima e embaixo). */
+    function prepararVideo(fixture: { nativeElement: HTMLElement }): HTMLVideoElement {
+      const video = el(fixture, 'video') as HTMLVideoElement;
+      Object.defineProperty(video, 'videoWidth', { value: 1920 });
+      Object.defineProperty(video, 'videoHeight', { value: 1080 });
+      video.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 1000 }) as DOMRect;
+      return video;
+    }
+
+    function ponteiro(video: HTMLElement, tipo: string, x: number, y: number, button = 0): MouseEvent {
+      const e = new MouseEvent(tipo, { clientX: x, clientY: y, button, bubbles: true, cancelable: true });
+      video.dispatchEvent(e);
+      return e;
+    }
+
+    function tecla(video: HTMLElement, tipo: 'keydown' | 'keyup', code: string): KeyboardEvent {
+      const e = new KeyboardEvent(tipo, { code, bubbles: true, cancelable: true });
+      video.dispatchEvent(e);
+      return e;
+    }
+
+    async function sessaoComControle() {
+      hub.respostaIniciar = { sessao: sessaoRemota('SOLICITADA', { controle: true }), servidoresIce: [] };
+      const fixture = criar();
+      http.expectOne((r) => r.url === historicoUrl).flush(pagina([]));
+      digitarMotivo(fixture, 'Chamado #9');
+      const caixa = el(fixture, 'controle') as HTMLInputElement;
+      caixa.checked = true;
+      caixa.dispatchEvent(new Event('change'));
+      TestBed.tick();
+      expect(fixture.nativeElement.textContent).toContain('Só ver');
+      el(fixture, 'pedir')!.click();
+      await fixture.whenStable();
+      TestBed.tick();
+      const canal = peers[0].abrirCanal('entrada');
+      hub.emitir('SessaoAtualizada', sessaoRemota('ATIVA', { controle: true, usuarioLocal: 'EMPRESA\\joao' }));
+      TestBed.tick();
+      return { fixture, canal, video: prepararVideo(fixture) };
+    }
+
+    it('pede com controle e manda mouse, roda e teclado sobre a imagem', async () => {
+      const { fixture, canal, video } = await sessaoComControle();
+      expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Chamado #9', controle: true });
+      expect(el(fixture, 'situacao')!.textContent).toContain('Você está controlando');
+      expect(el(fixture, 'dica-controle')).not.toBeNull();
+      expect(video.getAttribute('tabindex')).toBe('0');
+
+      // Clique na faixa preta: nada vai.
+      ponteiro(video, 'pointerdown', 500, 100);
+      expect(canal.enviadas).toEqual([]);
+
+      // Movimento: um por quadro, com o último ponto.
+      ponteiro(video, 'pointermove', 250, 500);
+      ponteiro(video, 'pointermove', 500, 500);
+      expect(canal.enviadas).toEqual([]);
+      await new Promise((r) => setTimeout(r, 40));
+      expect(canal.json()).toEqual([{ t: 'm', x: 0.5, y: 0.5 }]);
+
+      const apertar = ponteiro(video, 'pointerdown', 500, 500, 2);
+      expect(apertar.defaultPrevented).toBe(true);
+      expect(ponteiro(video, 'contextmenu', 500, 500, 2).defaultPrevented).toBe(true);
+      ponteiro(video, 'pointerup', 5000, 5000, 2); // soltou fora do vídeo: preso na borda
+      const roda = new WheelEvent('wheel', { deltaY: 100, deltaMode: 0, bubbles: true, cancelable: true });
+      video.dispatchEvent(roda);
+      expect(roda.defaultPrevented).toBe(true);
+
+      const esc = tecla(video, 'keydown', 'Escape');
+      expect(esc.defaultPrevented).toBe(true); // não fecha o diálogo nem aciona atalho do navegador
+      tecla(video, 'keyup', 'Escape');
+      video.dispatchEvent(new FocusEvent('blur'));
+
+      expect(canal.json().slice(1)).toEqual([
+        { t: 'b', b: 2, d: true, x: 0.5, y: 0.5 },
+        { t: 'b', b: 2, d: false, x: 1, y: 1 },
+        { t: 'w', d: -120, h: false },
+        { t: 'k', c: 'Escape', d: true },
+        { t: 'k', c: 'Escape', d: false },
+        { t: 'r' },
+      ]);
+    });
+
+    it('depois do "Só ver" do usuário, nada mais vai e o navegador volta ao normal', async () => {
+      const { fixture, canal, video } = await sessaoComControle();
+      hub.emitir('SessaoAtualizada', sessaoRemota('ATIVA', { controle: true, usuarioLocal: 'EMPRESA\\joao', controleRetiradoEm: '2026-12-12T10:00:00Z' }));
+      TestBed.tick();
+
+      expect(el(fixture, 'situacao')!.textContent).toContain('EMPRESA\\joao clicou em "Só ver"');
+      expect(video.getAttribute('tabindex')).toBeNull();
+      expect(tecla(video, 'keydown', 'KeyA').defaultPrevented).toBe(false);
+      expect(ponteiro(video, 'contextmenu', 500, 500, 2).defaultPrevented).toBe(false);
+      ponteiro(video, 'pointerdown', 500, 500);
+      expect(canal.enviadas).toEqual([]);
+    });
+
+    it('sessão só de ver não captura o teclado nem o mouse, e o histórico mostra o modo', async () => {
+      const fixture = criar();
+      http.expectOne((r) => r.url === historicoUrl).flush(
+        pagina([
+          sessaoRemota('ENCERRADA', { id: 'a', controle: true, controleRetiradoEm: '2026-12-12T10:00:00Z' }),
+          sessaoRemota('ENCERRADA', { id: 'b' }),
+        ]),
+      );
+      await fixture.whenStable();
+      const historico = el(fixture, 'historico')!.textContent!;
+      expect(historico).toContain('ver e controlar (controle retirado pelo usuário)');
+      expect(historico).toContain('só ver');
+
+      digitarMotivo(fixture, 'Chamado #9');
+      el(fixture, 'pedir')!.click();
+      await fixture.whenStable();
+      peers[0].abrirCanal('entrada'); // o navegador recusa: a sessão não pediu controle
+      hub.emitir('SessaoAtualizada', sessaoRemota('ATIVA'));
+      TestBed.tick();
+
+      const video = prepararVideo(fixture);
+      expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Chamado #9', controle: false });
+      expect(el(fixture, 'situacao')!.textContent).toContain('Você está vendo a tela');
+      expect(tecla(video, 'keydown', 'KeyA').defaultPrevented).toBe(false);
+      expect(el(fixture, 'dica-controle')).toBeNull();
+    });
+  });
+
   it('recusa do usuário aparece com o motivo', async () => {
     const fixture = criar();
     http.expectOne((r) => r.url === historicoUrl).flush(pagina([]));

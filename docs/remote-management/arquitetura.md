@@ -199,6 +199,8 @@ erDiagram
         int UsuarioId FK
         string Modo "ASSISTIDO"
         string Motivo "5 a 500"
+        bool Controle "ver e controlar (false = só ver)"
+        datetimeoffset ControleRetiradoEm "usuário clicou Só ver"
         string Status "índice único filtrado: 1 em andamento por dispositivo"
         string UsuarioLocal "quem aceitou ou negou"
         string Mensagem "mensagem final"
@@ -337,30 +339,38 @@ sequenceDiagram
     actor Usuario as Usuário da máquina
     participant Helper as Helper (sessão do usuário)
 
-    Tecnico->>Web: motivo + "Pedir acesso"
+    Tecnico->>Web: motivo + "Ver" ou "Ver e controlar" + "Pedir acesso"
     Web->>HubT: IniciarSessao (JWT em ?access_token, só neste hub)
     Note over HubT: online, uma sessão por vez, audita SOLICITADA,<br/>credenciais TURN temporárias
-    HubT->>HubA: IniciarSessaoRemota (nome do técnico, motivo, ICE)
+    HubT->>HubA: IniciarSessaoRemota (nome do técnico, motivo, controle, ICE)
     HubA->>Agente: IniciarSessaoRemota
-    Agente->>Usuario: WTSSendMessage Sim/Não (padrão Não, 60 s)
+    Agente->>Usuario: WTSSendMessage Sim/Não (padrão Não, 60 s): "VER" ou "VER E CONTROLAR"
     alt Não ou sem resposta
         Agente->>HubA: RECUSADA → técnico avisado
     else Sim
         Agente->>Helper: inicia na sessão do usuário + Named Pipe
-        Helper->>Usuario: barra "<técnico> está vendo esta tela" [Encerrar]
+        Helper->>Usuario: barra "<técnico> está vendo / CONTROLANDO esta tela" [Só ver] [Encerrar]
         Agente->>HubA: oferta SDP + candidatos
         HubA-->>Web: Sinal (via servidor, só para a conexão do técnico)
         Web->>HubT: resposta SDP + candidatos
         HubT-->>Agente: Sinal
         Helper-->>Agente: quadros H.264 (pipe)
-        Agente-->>Web: vídeo WebRTC (DTLS-SRTP; direto ou pelo TURN)
+        Agente-->>Web: vídeo WebRTC (DTLS-SRTP; direto ou pelo TURN), com o cursor desenhado
+        opt Com controle
+            Agente-->>Web: abre o canal de dados "entrada" (o navegador não abre canais)
+            Web->>Agente: mouse/teclado (JSON pequeno, conferido e limitado a 250/s)
+            Agente->>Helper: EventoEntrada (pipe) → SendInput por scancode
+            Usuario->>Helper: "Só ver" → solta tudo, para de aplicar
+            Helper->>Agente: ControleRetirado → servidor audita e avisa o técnico
+        end
     end
     opt Encerrar (técnico, barra, navegador ou queda)
         Note over Agente,Helper: fecha o vídeo e a barra; status final + auditoria
     end
 ```
 
-O servidor só repassa sinais: a mídia não passa pela API. Regras e limitações: ADR-016.
+O servidor só repassa sinais: a mídia e o mouse/teclado não passam pela API. Regras e limitações: ADR-016 (vídeo,
+aceite, barra) e ADR-017 (mouse, teclado e cursor).
 
 ### 6. Revogação
 
@@ -378,8 +388,8 @@ seguinte responde 403. Tudo vai para a auditoria.
 | `HelpDesk.Agent.Installer` | Instalador EXE: copia arquivos, grava configuração, registra o serviço automático | 1 |
 | `HelpDesk.Agent.Inventory` | Coleta de inventário: WMI (`System.Management`), sessões WTS, programas pelo registro, rede, volumes | 2 |
 | `HelpDesk.Agent.Diagnostics` | Execução do terminal remoto: processo PowerShell/CMD num Job Object (`KILL_ON_JOB_CLOSE`), saída decodificada pela code page OEM. A orquestração (trava local, limites, lotes) fica em `TerminalRemoto`, no Communication | 3 |
-| `HelpDesk.Agent.SessionHelper` | Processo na sessão do usuário, iniciado como `JpHelpDesk.Agent.exe sessao-helper <pipe>` (mesmo binário): captura DXGI, H.264 pelo Media Foundation e Named Pipe protegido (ACL do usuário, instância única, PID conferido). Não acessa a rede (ADR-015) | 4 |
-| `HelpDesk.Agent.RemoteAccess` | No serviço: pedido de aceite (`WTSSendMessage`), início do helper na sessão do usuário, conexão WebRTC (SIPSorcery) com o navegador e repasse dos quadros H.264 do helper. O helper ganha a barra visível (Win32) na parte 2 (ADR-016) | 4 |
+| `HelpDesk.Agent.SessionHelper` | Processo na sessão do usuário, iniciado como `JpHelpDesk.Agent.exe sessao-helper <pipe>` (mesmo binário): captura DXGI com o cursor desenhado, H.264 pelo Media Foundation, Named Pipe protegido (ACL do usuário, instância única, PID conferido) e, com controle, `SendInput` por scancode (ADR-017). Não acessa a rede (ADR-015) | 4 |
+| `HelpDesk.Agent.RemoteAccess` | No serviço: pedido de aceite (`WTSSendMessage`), início do helper na sessão do usuário, conexão WebRTC (SIPSorcery) com o navegador e repasse dos quadros H.264 do helper. O helper ganha a barra visível (Win32) na parte 2 (ADR-016); com controle, o canal de dados "entrada" é aberto pelo agente e cada mensagem é conferida e limitada antes de ir ao helper (ADR-017) | 4 |
 
 Os projetos das fases futuras só serão criados quando houver funcionalidade real para eles
 (regra "não criar funcionalidades simuladas").

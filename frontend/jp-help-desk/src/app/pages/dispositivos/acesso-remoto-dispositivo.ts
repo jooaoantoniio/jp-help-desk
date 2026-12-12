@@ -6,6 +6,15 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { Dispositivo } from '../../models/dispositivo';
 import {
+  MENSAGEM_SOLTAR_TUDO,
+  mensagemBotao,
+  mensagemMover,
+  mensagensRoda,
+  mensagemTecla,
+  PontoNormalizado,
+  pontoNoVideo,
+} from '../../models/entrada-remota';
+import {
   LIMITES_SESSAO,
   rotuloStatusSessao,
   SessaoRemota,
@@ -16,9 +25,9 @@ import { AcessoRemotoService } from '../../services/acesso-remoto.service';
 import { mensagemErro } from '../../services/erro-api';
 
 /**
- * Aba "Acesso remoto" do detalhe do dispositivo (Remote Management, Fase 4): pede para ver a tela do computador.
- * O usuário da máquina precisa permitir; enquanto a sessão dura, ele vê uma barra com o nome do técnico e um botão
- * "Encerrar". Sem acesso oculto.
+ * Aba "Acesso remoto" do detalhe do dispositivo (Remote Management, Fase 4): pede para ver — ou ver e controlar —
+ * a tela do computador. O usuário da máquina precisa permitir; enquanto a sessão dura, ele vê uma barra com o nome do
+ * técnico, um botão "Encerrar" e, com controle, um "Só ver" que tira o mouse e o teclado do técnico. Sem acesso oculto.
  */
 @Component({
   selector: 'app-acesso-remoto-dispositivo',
@@ -30,13 +39,19 @@ import { mensagemErro } from '../../services/erro-api';
       @if (!emAndamento()) {
         <form class="form" (submit)="$event.preventDefault(); pedir()">
           <p class="explicacao">
-            O usuário de <strong>{{ dispositivo().hostname }}</strong> verá o seu nome e o motivo, e precisa clicar em
-            <strong>Sim</strong> em até {{ limites.segundosAceite }} s. Durante o acesso, uma barra no alto da tela dele mostra
-            que você está conectado, com um botão para encerrar.
+            O usuário de <strong>{{ dispositivo().hostname }}</strong> verá o seu nome, o motivo e se você vai só ver ou
+            também controlar, e precisa clicar em <strong>Sim</strong> em até {{ limites.segundosAceite }} s. Durante o acesso,
+            uma barra no alto da tela dele mostra que você está conectado, com um botão para encerrar{{
+              controle() ? ' e outro para tirar o seu controle (“Só ver”)' : '' }}.
           </p>
           <input class="entrada" type="text" aria-label="Motivo" data-testid="motivo"
                  placeholder="Motivo (ex.: Chamado #123 — erro ao abrir o sistema)" [maxLength]="limites.motivoMaximo"
                  [value]="motivo()" (input)="motivo.set($any($event.target).value)" />
+          <label class="opcao">
+            <input type="checkbox" data-testid="controle" [checked]="controle()"
+                   (change)="controle.set($any($event.target).checked)" />
+            Ver e controlar (mouse e teclado)
+          </label>
           <div class="acoes">
             <button mat-flat-button type="submit" data-testid="pedir" [disabled]="!podePedir()">
               <mat-icon>screen_share</mat-icon> Pedir acesso
@@ -65,7 +80,12 @@ import { mensagemErro } from '../../services/erro-api';
 
       @if (emAndamento()) {
         <div class="tela" [class.tela--esperando]="!sessao.video()">
-          <video #video autoplay playsinline muted data-testid="video" aria-label="Tela do computador remoto"></video>
+          <video #video autoplay playsinline muted data-testid="video" aria-label="Tela do computador remoto"
+                 [class.controlavel]="sessao.controlando()" [attr.tabindex]="sessao.controlando() ? 0 : null"
+                 (pointermove)="mover($event)" (pointerdown)="apertar($event)" (pointerup)="soltar($event)"
+                 (pointercancel)="soltarTudo()" (wheel)="rolar($event)" (contextmenu)="menu($event)"
+                 (keydown)="tecla($event, true)" (keyup)="tecla($event, false)" (blur)="soltarTudo()"
+                 (fullscreenchange)="telaCheiaMudou()"></video>
           @if (!sessao.video()) {
             <span class="tela__espera">
               {{ atual()?.status === 'ATIVA' ? 'Recebendo a imagem…' : 'A imagem aparece aqui quando o usuário permitir.' }}
@@ -82,6 +102,13 @@ import { mensagemErro } from '../../services/erro-api';
         </div>
       }
 
+      @if (sessao.controlando()) {
+        <p class="dica" data-testid="dica-controle">
+          Clique na imagem para usar o teclado do computador. Em tela cheia, atalhos como Alt+Tab e Esc também vão para ele
+          (segure Esc para sair da tela cheia).
+        </p>
+      }
+
       <h3 class="titulo">Sessões anteriores</h3>
       @if (historico.error()) {
         <p class="aviso aviso--erro">{{ erroHttp(historico.error()) }}</p>
@@ -93,7 +120,7 @@ import { mensagemErro } from '../../services/erro-api';
               <span class="lista__quando">{{ item.solicitadaEm | date: 'dd/MM/yyyy HH:mm' }}</span>
               <p class="lista__texto">{{ item.motivo }}</p>
               <span class="lista__origem">
-                {{ item.usuario.nome }} · {{ item.usuarioLocal ?? 'sem resposta na máquina' }}{{ item.mensagem ? ' · ' + item.mensagem : '' }}
+                {{ item.usuario.nome }} · {{ modoHistorico(item) }} · {{ item.usuarioLocal ?? 'sem resposta na máquina' }}{{ item.mensagem ? ' · ' + item.mensagem : '' }}
               </span>
             </li>
           } @empty {
@@ -109,6 +136,9 @@ import { mensagemErro } from '../../services/erro-api';
     .entrada { font: inherit; padding: 10px 12px; border: 1px solid var(--jp-border); border-radius: 8px; width: 100%; box-sizing: border-box; }
     .acoes { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
     .dica { color: var(--jp-text-muted); font-size: 13px; }
+    .opcao { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+    .tela video.controlavel { cursor: crosshair; touch-action: none; outline: none; }
+    .tela video.controlavel:focus-visible { box-shadow: inset 0 0 0 2px #60a5fa; }
     .situacao { display: flex; gap: 10px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
     .tela { margin-top: 12px; background: #0b1220; border-radius: 8px; overflow: hidden; display: grid; place-items: center; min-height: 240px; }
     .tela video { width: 100%; max-height: 70vh; display: block; }
@@ -131,6 +161,12 @@ export class AcessoRemotoDispositivo {
   protected readonly sessao = this.service.novaSessao();
   protected readonly limites = LIMITES_SESSAO;
   protected readonly motivo = signal('');
+  protected readonly controle = signal(false);
+
+  /** Botões do mouse apertados no vídeo (o arraste continua valendo fora da imagem até soltar). */
+  private readonly botoesApertados = new Set<number>();
+  private movimentoPendente: PontoNormalizado | null = null;
+  private quadroAgendado = false;
   private readonly elementoVideo = viewChild<ElementRef<HTMLVideoElement>>('video');
 
   protected readonly atual = this.sessao.sessao;
@@ -176,7 +212,7 @@ export class AcessoRemotoDispositivo {
 
   protected pedir(): void {
     if (this.podePedir()) {
-      void this.sessao.iniciar(this.dispositivo().id, this.motivo());
+      void this.sessao.iniciar(this.dispositivo().id, this.motivo(), this.controle());
     }
   }
 
@@ -185,7 +221,127 @@ export class AcessoRemotoDispositivo {
   }
 
   protected telaCheia(): void {
-    void this.elementoVideo()?.nativeElement.requestFullscreen?.();
+    const video = this.elementoVideo()?.nativeElement;
+    void video
+      ?.requestFullscreen?.()
+      .then(() => {
+        if (this.sessao.controlando()) {
+          // Em tela cheia o navegador deixa a página receber Alt+Tab, a tecla Windows e Esc (Keyboard Lock).
+          video.focus();
+          void tecladoDoNavegador()?.lock?.().catch(() => undefined);
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  protected telaCheiaMudou(): void {
+    if (!document.fullscreenElement) {
+      tecladoDoNavegador()?.unlock?.();
+    }
+  }
+
+  // ---------- Mouse e teclado (só com controle) ----------
+
+  protected mover(e: PointerEvent): void {
+    if (!this.sessao.controlando()) {
+      return;
+    }
+    const p = this.ponto(e);
+    if (!p || (!p.dentro && this.botoesApertados.size === 0)) {
+      return; // nas faixas pretas, sem arrastar: nada a mover
+    }
+    // Um movimento por quadro de tela (~60/s): o último ponto é o que importa.
+    this.movimentoPendente = p;
+    if (!this.quadroAgendado) {
+      this.quadroAgendado = true;
+      agendarQuadro(() => this.enviarMovimentoPendente());
+    }
+  }
+
+  protected apertar(e: PointerEvent): void {
+    if (!this.sessao.controlando()) {
+      return;
+    }
+    const video = e.currentTarget as HTMLVideoElement;
+    const p = this.ponto(e);
+    video.focus(); // o teclado vai para o computador remoto depois do clique
+    const mensagem = p?.dentro ? mensagemBotao(e.button, true, p) : null;
+    if (!p || !mensagem) {
+      return;
+    }
+    e.preventDefault();
+    this.enviarMovimentoPendente();
+    this.botoesApertados.add(e.button);
+    video.setPointerCapture?.(e.pointerId); // o soltar chega mesmo fora do vídeo
+    this.sessao.enviarEntrada(mensagem);
+  }
+
+  protected soltar(e: PointerEvent): void {
+    if (!this.botoesApertados.delete(e.button)) {
+      return;
+    }
+    e.preventDefault();
+    const p = this.ponto(e);
+    const mensagem = p ? mensagemBotao(e.button, false, p) : null;
+    this.enviarMovimentoPendente();
+    this.sessao.enviarEntrada(mensagem ?? MENSAGEM_SOLTAR_TUDO);
+  }
+
+  protected rolar(e: WheelEvent): void {
+    if (!this.sessao.controlando()) {
+      return;
+    }
+    e.preventDefault(); // a página não rola: a roda é do computador remoto
+    for (const mensagem of mensagensRoda(e.deltaX, e.deltaY, e.deltaMode)) {
+      this.sessao.enviarEntrada(mensagem);
+    }
+  }
+
+  protected menu(e: Event): void {
+    if (this.sessao.controlando()) {
+      e.preventDefault(); // o botão direito vai para o computador, sem o menu do navegador
+    }
+  }
+
+  protected tecla(e: KeyboardEvent, apertada: boolean): void {
+    if (!this.sessao.controlando()) {
+      return;
+    }
+    // Nada de atalho do navegador nem do diálogo (Esc fecharia a janela): a tecla é do computador remoto.
+    e.preventDefault();
+    e.stopPropagation();
+    const mensagem = mensagemTecla(e.code, apertada);
+    if (mensagem) {
+      this.sessao.enviarEntrada(mensagem);
+    }
+  }
+
+  /** O vídeo perdeu o foco (outra janela, outra aba): nada pode ficar apertado do outro lado. */
+  protected soltarTudo(): void {
+    this.botoesApertados.clear();
+    this.movimentoPendente = null;
+    this.sessao.enviarEntrada(MENSAGEM_SOLTAR_TUDO);
+  }
+
+  private ponto(e: MouseEvent): PontoNormalizado | null {
+    const video = e.currentTarget as HTMLVideoElement;
+    return pontoNoVideo(e.clientX, e.clientY, video.getBoundingClientRect(), video.videoWidth, video.videoHeight);
+  }
+
+  private enviarMovimentoPendente(): void {
+    this.quadroAgendado = false;
+    const p = this.movimentoPendente;
+    this.movimentoPendente = null;
+    if (p) {
+      this.sessao.enviarEntrada(mensagemMover(p));
+    }
+  }
+
+  protected modoHistorico(s: SessaoRemota): string {
+    if (!s.controle) {
+      return 'só ver';
+    }
+    return s.controleRetiradoEm ? 'ver e controlar (controle retirado pelo usuário)' : 'ver e controlar';
   }
 
   protected rotulo(s: SessaoRemota): string {
@@ -206,6 +362,12 @@ export class AcessoRemotoDispositivo {
       case 'CONECTANDO':
         return `${usuario} permitiu. Conectando o vídeo…`;
       case 'ATIVA':
+        if (s.controle && s.controleRetiradoEm) {
+          return `${usuario} clicou em "Só ver": você continua vendo a tela, sem mouse e teclado.`;
+        }
+        if (s.controle) {
+          return `Você está controlando a tela (mouse e teclado). ${usuario} vê a barra com o seu nome e pode clicar em "Só ver" ou encerrar a qualquer momento.`;
+        }
         return `Você está vendo a tela. ${usuario} vê a barra com o seu nome e pode encerrar a qualquer momento.`;
       default:
         return s.mensagem ?? '';
@@ -214,5 +376,23 @@ export class AcessoRemotoDispositivo {
 
   protected erroHttp(erro: unknown): string {
     return mensagemErro(erro);
+  }
+}
+
+/** Keyboard Lock (Chrome/Edge): ainda não está nos tipos do TypeScript. */
+interface TecladoDoNavegador {
+  lock?(): Promise<void>;
+  unlock?(): void;
+}
+
+function tecladoDoNavegador(): TecladoDoNavegador | undefined {
+  return (navigator as Navigator & { keyboard?: TecladoDoNavegador }).keyboard;
+}
+
+function agendarQuadro(acao: () => void): void {
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => acao());
+  } else {
+    setTimeout(acao, 16);
   }
 }

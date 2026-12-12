@@ -1,8 +1,9 @@
 import { HttpClient } from '@angular/common/http';
-import { inject, Injectable, InjectionToken, signal } from '@angular/core';
+import { computed, inject, Injectable, InjectionToken, signal } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { Paginacao, ResultadoPaginado } from '../models/comum';
+import { CANAL_ENTRADA } from '../models/entrada-remota';
 import {
   paraIceServers,
   SessaoRemota,
@@ -57,7 +58,8 @@ export type EtapaAcessoRemoto = 'parada' | 'abrindo' | 'em-andamento' | 'termina
 /**
  * Uma sessão de acesso remoto vista pelo navegador do técnico (Remote Management, Fase 4):
  * pede a sessão pelo hub, responde à oferta WebRTC do agente, troca candidatos ICE e expõe o vídeo recebido.
- * O vídeo vem direto do computador (DTLS-SRTP), não passa pela API.
+ * O vídeo vem direto do computador (DTLS-SRTP), não passa pela API. Com controle, o agente abre também o canal de
+ * dados "entrada", por onde vão o mouse e o teclado do técnico (o navegador nunca cria canais).
  */
 export class SessaoAcessoRemoto {
   readonly etapa = signal<EtapaAcessoRemoto>('parada');
@@ -65,8 +67,18 @@ export class SessaoAcessoRemoto {
   readonly video = signal<MediaStream | null>(null);
   readonly erro = signal<string | null>(null);
 
+  /** Canal "entrada" aberto pelo agente (só existe em sessão com controle). */
+  private readonly canalAberto = signal(false);
+
+  /** Mouse e teclado do técnico valem agora: sessão ativa com controle, não retirado, e canal aberto. */
+  readonly controlando = computed(() => {
+    const s = this.sessao();
+    return s !== null && s.status === 'ATIVA' && s.controle && !s.controleRetiradoEm && this.canalAberto();
+  });
+
   private hub: HubAcessoRemoto | null = null;
   private peer: RTCPeerConnection | null = null;
+  private canal: RTCDataChannel | null = null;
   private candidatosPendentes: RTCIceCandidateInit[] = [];
   private descartada = false;
 
@@ -76,19 +88,29 @@ export class SessaoAcessoRemoto {
     private readonly token: () => string,
   ) {}
 
-  async iniciar(dispositivoId: string, motivo: string): Promise<void> {
+  async iniciar(dispositivoId: string, motivo: string, controle = false): Promise<void> {
     this.erro.set(null);
     this.video.set(null);
     this.sessao.set(null);
     this.etapa.set('abrindo');
     try {
       const hub = await this.garantirHub();
-      const iniciada = await hub.invoke<SessaoRemotaIniciada>('IniciarSessao', { dispositivoId, motivo: motivo.trim() });
+      const iniciada = await hub.invoke<SessaoRemotaIniciada>('IniciarSessao', { dispositivoId, motivo: motivo.trim(), controle });
       this.peer = this.novoPeer(iniciada);
       this.aplicarAtualizacao(iniciada.sessao);
     } catch (e) {
       this.falhar(mensagemHub(e));
     }
+  }
+
+  /** Manda uma mensagem de mouse/teclado (já no formato do protocolo). Sem controle, não manda nada. */
+  enviarEntrada(mensagem: string): boolean {
+    const canal = this.canal;
+    if (!this.controlando() || canal?.readyState !== 'open') {
+      return false;
+    }
+    canal.send(mensagem);
+    return true;
   }
 
   /** Encerra pelo técnico (o agente fecha o helper e a barra some da tela do usuário). */
@@ -143,6 +165,24 @@ export class SessaoAcessoRemoto {
         sdpMid: e.candidate?.sdpMid ?? null,
         sdpMLineIndex: e.candidate?.sdpMLineIndex ?? null,
       } satisfies SinalSessao);
+    };
+    peer.ondatachannel = (e) => {
+      const canal = e.channel;
+      if (canal.label !== CANAL_ENTRADA || !iniciada.sessao.controle || this.canal) {
+        canal.close(); // só o canal de entrada, e só numa sessão que pediu controle
+        return;
+      }
+      this.canal = canal;
+      canal.onopen = () => this.canalAberto.set(true);
+      canal.onclose = () => {
+        if (this.canal === canal) {
+          this.canal = null;
+          this.canalAberto.set(false);
+        }
+      };
+      if (canal.readyState === 'open') {
+        this.canalAberto.set(true);
+      }
     };
     peer.onconnectionstatechange = () => {
       if (peer.connectionState === 'failed' && this.etapa() === 'em-andamento') {
@@ -208,6 +248,10 @@ export class SessaoAcessoRemoto {
   }
 
   private fecharPeer(): void {
+    const canal = this.canal;
+    this.canal = null;
+    this.canalAberto.set(false);
+    canal?.close();
     this.peer?.close();
     this.peer = null;
     this.candidatosPendentes = [];

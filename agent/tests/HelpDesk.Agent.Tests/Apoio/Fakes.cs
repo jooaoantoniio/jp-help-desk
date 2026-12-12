@@ -5,6 +5,8 @@ using HelpDesk.Agent.Core.Configuracao;
 using HelpDesk.Agent.Core.Contratos;
 using HelpDesk.Agent.Core.Identidade;
 using HelpDesk.Agent.Core.Sistema;
+using HelpDesk.Agent.SessionHelper.Entrada;
+using HelpDesk.Agent.SessionHelper.Ipc;
 
 namespace HelpDesk.Agent.Tests;
 
@@ -267,4 +269,33 @@ internal sealed class CanalSessoesDeTeste : ICanalSessoes
     }
 
     public IReadOnlyList<string> Status => [.. Atualizacoes.Select(a => a.Status)];
+}
+
+/// <summary>Injetor de mouse/teclado falso: registra o que seria digitado ou clicado na máquina.</summary>
+public sealed class InjetorDeTeste : IInjetorEntrada
+{
+    public System.Collections.Concurrent.ConcurrentQueue<EventoEntrada> Aplicados { get; } = new();
+    public int Solturas;
+    public bool Recusar { get; set; }
+
+    public bool Aplicar(EventoEntrada evento)
+    {
+        Aplicados.Enqueue(evento);
+        return !Recusar;
+    }
+
+    public void SoltarTudo() => Interlocked.Increment(ref Solturas);
+    public void Dispose() => SoltarTudo();
+}
+
+/// <summary>Logger que guarda as mensagens (para conferir avisos de segurança).</summary>
+public sealed class LoggerDeTeste : Microsoft.Extensions.Logging.ILogger
+{
+    public System.Collections.Concurrent.ConcurrentQueue<(Microsoft.Extensions.Logging.LogLevel Nivel, string Texto)> Mensagens { get; } = new();
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+    public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+    public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+        Exception? exception, Func<TState, Exception?, string> formatter) => Mensagens.Enqueue((logLevel, formatter(state, exception)));
 }

@@ -161,10 +161,10 @@ builder.Services.AddSingleton<TerminalRemoto>();
 builder.Services.AddSingleton<IAmbienteSessao, AmbienteSessaoWindows>();
 builder.Services.AddSingleton<ILancadorHelper>(new LancadorHelperWindows(
     Environment.ProcessPath ?? throw new InvalidOperationException("Caminho do executável do agente desconhecido.")));
-builder.Services.AddSingleton<Func<Guid, IReadOnlyList<ServidorIce>, IConexaoVideo>>(sp =>
+builder.Services.AddSingleton<Func<SessaoRemotaAgente, IConexaoVideo>>(sp =>
 {
     var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger<ConexaoWebRtc>();
-    return (sessao, servidores) => new ConexaoWebRtc(sessao, servidores, logger);
+    return pedido => new ConexaoWebRtc(pedido.SessaoId, pedido.ServidoresIce, logger, pedido.Controle);
 });
 builder.Services.AddSingleton<IAcessoRemoto, AcessoRemoto>();
 builder.Services.AddSingleton<ITransporteAgente, TransportePadrao>();

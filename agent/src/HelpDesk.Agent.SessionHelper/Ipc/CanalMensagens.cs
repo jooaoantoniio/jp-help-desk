@@ -14,6 +14,8 @@ public enum TipoMensagem : byte
     Erro = 3,
     /// <summary>O usuário da máquina clicou "Encerrar" na barra: o helper parou de transmitir e vai sair.</summary>
     EncerradoPeloUsuario = 4,
+    /// <summary>O usuário clicou "Só ver" na barra: o helper parou de aplicar mouse e teclado (soltou o que estava pressionado).</summary>
+    ControleRetirado = 5,
 
     // Serviço → helper
     /// <summary>Começar a transmitir com os parâmetros dados (JSON, <see cref="ParametrosTransmissao"/>).</summary>
@@ -22,6 +24,8 @@ public enum TipoMensagem : byte
     PedirQuadroChave = 11,
     /// <summary>Encerrar o helper.</summary>
     Parar = 12,
+    /// <summary>Evento de mouse ou teclado do técnico (<see cref="EventoEntrada"/>, 8 bytes). Ignorado sem controle.</summary>
+    Entrada = 13,
 }
 
 /// <summary>Mensagem recebida: tipo e conteúdo.</summary>
