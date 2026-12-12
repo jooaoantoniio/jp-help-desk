@@ -71,7 +71,9 @@ jobs:
         run: dotnet build agent/HelpDesk.Agent.slnx --configuration Release -warnaserror
 
       - name: Testar
-        run: dotnet test --solution agent/HelpDesk.Agent.slnx --no-build --configuration Release
+        # O executável do xUnit direto (e não "dotnet test"): com -longRunning, um teste que passa de 60 s aparece
+        # no log pelo nome. Pelo "dotnet test" esse aviso não chega à saída, e um travamento só mostrava o cancelamento.
+        run: ./agent/tests/HelpDesk.Agent.Tests/bin/Release/net10.0-windows/HelpDesk.Agent.Tests.exe -longRunning 60
 
       - name: Gerar instalador (WiX 7 - publica o serviço, MSI e EXE)
         # O aceite da EULA do WiX 7 (OSMF) está em agent/installer/*/*.wixproj (AcceptEula=wix7, ADR-009).
