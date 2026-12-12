@@ -79,10 +79,23 @@ public sealed class ConexaoWebRtc : IConexaoVideo
 
     /// <param name="controle">O usuário permitiu mouse e teclado: cria o canal "entrada" na oferta.</param>
     public ConexaoWebRtc(Guid sessaoId, IReadOnlyList<ServidorIce> servidores, ILogger logger, bool controle = false)
+        : this(sessaoId, servidores, logger, controle, somenteRelay: false)
+    {
+    }
+
+    /// <param name="somenteRelay">
+    /// Só candidatos pelo TURN (como <c>iceTransportPolicy: relay</c> no navegador). Usado pelo teste do relay no CI
+    /// para provar que o caminho pelo coturn funciona; em produção o ICE escolhe o melhor caminho.
+    /// </param>
+    internal ConexaoWebRtc(Guid sessaoId, IReadOnlyList<ServidorIce> servidores, ILogger logger, bool controle, bool somenteRelay)
     {
         _logger = logger;
         _controle = controle;
-        _pc = new RTCPeerConnection(new RTCConfiguration { iceServers = ServidoresAceitos(servidores) });
+        _pc = new RTCPeerConnection(new RTCConfiguration
+        {
+            iceServers = ServidoresAceitos(servidores),
+            iceTransportPolicy = somenteRelay ? RTCIceTransportPolicy.relay : RTCIceTransportPolicy.all
+        });
 
         var formato = new VideoFormat(VideoCodecsEnum.H264, TipoPayloadH264, VideoFormat.DEFAULT_CLOCK_RATE, ParametrosH264);
         _pc.addTrack(new MediaStreamTrack(formato, MediaStreamStatusEnum.SendOnly));

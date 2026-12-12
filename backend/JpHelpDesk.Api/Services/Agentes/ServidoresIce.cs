@@ -42,16 +42,20 @@ public class ServidoresIce(IOptions<AcessoRemotoOptions> opcoes, TimeProvider ti
     {
         var o = opcoes.Value;
         var servidores = new List<ServidorIceResponse>();
-        if (o.Stun.Count > 0)
+
+        // Entradas em branco (variável de ambiente vazia no docker-compose) são ignoradas.
+        List<string> stun = [.. o.Stun.Where(u => !string.IsNullOrWhiteSpace(u))];
+        if (stun.Count > 0)
         {
-            servidores.Add(new ServidorIceResponse(o.Stun, null, null));
+            servidores.Add(new ServidorIceResponse(stun, null, null));
         }
 
-        if (o.Turn.Urls.Count > 0 && !string.IsNullOrWhiteSpace(o.Turn.SegredoCompartilhado))
+        List<string> turn = [.. o.Turn.Urls.Where(u => !string.IsNullOrWhiteSpace(u))];
+        if (turn.Count > 0 && !string.IsNullOrWhiteSpace(o.Turn.SegredoCompartilhado))
         {
             var expira = timeProvider.GetUtcNow().AddMinutes(o.Turn.ValidadeMinutos).ToUnixTimeSeconds();
             var usuario = $"{expira}:{sessaoId:N}";
-            servidores.Add(new ServidorIceResponse(o.Turn.Urls, usuario, Credencial(o.Turn.SegredoCompartilhado, usuario)));
+            servidores.Add(new ServidorIceResponse(turn, usuario, Credencial(o.Turn.SegredoCompartilhado, usuario)));
         }
 
         return servidores;

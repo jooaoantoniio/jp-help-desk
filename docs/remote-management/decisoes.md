@@ -704,3 +704,99 @@ blocos com commit próprio: **4a** não assistido, **4b** área de trabalho segu
 - Achado no próprio teste de mutação: o script restaurava o arquivo com a data antiga, e o build incremental reusava o
   binário mutante. Isso só afetava a rodada seguinte à última mutação. O script passou a atualizar a data, e as suítes
   completas foram rodadas de novo depois.
+
+## ADR-019 — Acesso remoto (Fase 4, parte 5): coturn, relay no CI e aceite instalado (2026-12-12)
+
+**Contexto:** a parte 5 fecha a Fase 4. Três peças faltavam:
+- o TURN que o ADR-015 previu, para quando o navegador e o computador não se alcançam direto;
+- a prova de que o relay funciona;
+- o teste de aceite com o agente instalado no modo assistido.
+
+O Docker não está instalado nesta máquina, então o relay só pode ser provado no GitHub Actions.
+
+**coturn no docker-compose:**
+- `coturn/coturn:4.19.2` no perfil opcional `turn` (`docker compose --profile turn up -d`). O `docker compose up` comum
+  não muda.
+- **Rede do host**, como o coturn recomenda, porque uma faixa grande de portas pelo NAT do Docker fica lenta. Por isso
+  roda só em Linux. Portas: 3478 UDP/TCP e 49160-49260 UDP.
+- **Variáveis:** `TURN_IP` (endereço que os dois lados alcançam) e `TURN_SEGREDO` (32+ caracteres). Sem elas, o
+  contêiner não sobe.
+  - A API monta `stun:`/`turn:` (UDP e TCP) a partir delas.
+  - Sem elas, a API não oferece TURN. Entradas em branco são ignoradas pelo `ServidoresIce`.
+- **Segredo fora da linha de comando:** ele vai para um arquivo só do processo (umask 077) e é lido com `-c`. A linha
+  de comando aparece para outros usuários do host.
+- **Endurecimento:**
+  - só `use-auth-secret` (credencial de 10 min da API);
+  - `--no-tls` (o agente não usa `turns:`, ADR-015);
+  - `--no-tcp-relay`, `--no-multicast-peers`, cotas por usuário e total, sem a versão no `SOFTWARE`;
+  - **destinos internos negados** (0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.168/16, ::1, fc00::/7 e
+    fe80::/10), com exceção do próprio `TURN_IP`. Assim o relay só liga clientes e não vira porta para a rede
+    interna; a exceção deixa os dois lados se falarem relay com relay.
+  - Na 4.19, DTLS e a CLI de administração já vêm desligados (as opções `--no-dtls` e `--no-cli` foram removidas).
+
+**Relay no CI (job `relay`, Linux):**
+- O código WebRTC do agente (SIPSorcery) não depende do Windows. O projeto de testes do agente é compilado com
+  `EnableWindowsTargeting` e roda só `RelayTurnTests` contra o coturn **do próprio compose**.
+- **Os dois lados só com candidatos do relay.** O agente usa um construtor interno de `ConexaoWebRtc` com
+  `iceTransportPolicy = relay`, que a produção não usa. O "navegador" do teste é um peer SIPSorcery também forçado ao
+  relay.
+- **Testes:**
+  - vídeo (H.264 Annex B sintético) do agente ao navegador e mensagem de entrada pelo canal de dados no sentido
+    contrário, com todos os candidatos `typ relay`;
+  - credencial com segredo errado e credencial vencida não ganham relay. O log do coturn mostra os motivos certos:
+    "message integrity does not match any auth secret" e "have expired".
+- A credencial é calculada com a mesma fórmula da API. O teste do backend confere essa fórmula, e o do relay prova que
+  o coturn configurado a aceita.
+- `-failSkips`: se as variáveis do TURN não chegarem ao teste, o job falha, em vez de passar com o teste ignorado.
+- **Achados no CI:**
+  1. `--no-dtls` não existe mais na 4.19.
+  2. `-n` ("sem arquivo de configuração") desligava o arquivo do segredo, e **toda** credencial era recusada. O teste
+     positivo pegou; o negativo tinha passado pelo motivo errado. Por isso os dois existem.
+
+**Correção de segurança no caminho:** o CI estava vermelho desde a 4b por `Microsoft.Bcl.Cryptography 10.0.2`
+(CVE-2026-128145). Também o runtime embutido no instalador foi fixado em 10.0.16 (ver a atualização no ADR-008).
+
+**Aceite instalado (assistido):**
+- **Instalação:**
+  - MSI/EXE em Release, sem `ACESSO_NAO_ASSISTIDO`; serviço LocalSystem;
+  - trava do não assistido e terminal bloqueados; política SAS intocada;
+  - o painel mostra a **sessão real** do Windows lida pelo serviço como SYSTEM (console, ativa, usuário certo).
+- **E2E no Edge:**
+  - sem lista de sessões, porque há uma só;
+  - **pedido de aceite enviado pelo serviço** ("VER E CONTROLAR", motivo, 60 s), respondido "Sim";
+  - barra "CONTROLANDO";
+  - mouse no ponto certo e "Oi 42" numa janela de teste;
+  - **"Só ver" clicado na barra:** o controle saiu, o cursor parou, nenhuma tecla passou e o vídeo seguiu;
+  - histórico com "controle retirado pelo usuário".
+- **Desinstalação:** sem sobras, nenhuma exclusão pendente, nenhum helper, dispositivo revogado. Máquina como antes
+  (UAC 0/0, sem certificado de desenvolvimento).
+- **Achados do aceite:**
+  - O roteiro conferia as sessões no instante em que o agente ficava online, antes de a identificação chegar. Agora
+    espera até 30 s. Não era defeito do agente.
+  - **A barra como SYSTEM não aceita cliques de programas do usuário.** O UIPI bloqueia `BM_CLICK` e `SendInput` de
+    integridade menor. O clique físico do usuário passa normalmente, porque o UIPI não bloqueia entrada de hardware.
+    O teste passou a clicar no "Só ver" **pelo controle remoto**, o que exercita o botão de verdade.
+  - **Coordenadas com DPI:** esta tela está em 150%. Lida sem consciência de DPI, a posição da janela do processo
+    SYSTEM vinha em pixels lógicos, e o primeiro clique caiu no texto da barra (o quadro do vídeo mostrou isso). O
+    roteiro passou a ler a posição com DPI por monitor.
+  - Uma hipótese errada foi descartada: "a barra sai 1,5× maior como SYSTEM". Ela tem 144 px **porque** a tela está em
+    150%, igual como usuário comum. A alteração feita com base nessa hipótese foi desfeita.
+  - Novo teste da barra com **clique real por `SendInput`** no "Só ver". Antes só havia `BM_CLICK`. Os testes que
+    movem o cursor real foram postos numa coleção sem paralelismo, depois de um deles atrapalhar o outro.
+
+**Limitações conhecidas (parte 5):**
+- **RDP ao vivo continua sem teste.** Ele precisa de outra máquina ou VM, porque nesta o RDP desconectaria o console.
+  A escolha de sessão, a lista real e a captura GDI foram testadas como descrito no ADR-018.
+- As regras que negam destinos internos estão configuradas, mas nenhum teste as exercita (o relay do teste usa o
+  próprio `TURN_IP`, que é liberado).
+- O relay do CI usa o SIPSorcery dos dois lados. O WebRTC do navegador pelo relay não roda no CI; no navegador, o
+  relay é o comportamento padrão do WebRTC.
+- O coturn do compose é só para Linux (rede do host). Atrás de NAT, falta acrescentar `--external-ip`.
+- O aceite instalado foi no modo assistido. O não assistido, a tela segura, o UAC e o Ctrl+Alt+Del instalados foram
+  aceitos na 4b.
+
+**Validação (parte 5):**
+- CI: o job `relay` passou com o coturn do compose. O compose com o perfil `turn` é validado no job do Docker.
+- Agente: 361 testes (3 ignorados localmente: os 2 do relay, que rodam no CI, e 1 anterior). Backend: 172. Frontend:
+  138 (sem mudança).
+- Aceite instalado: 0 falhas na rodada completa com o código da barra original.

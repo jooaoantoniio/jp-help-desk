@@ -56,7 +56,8 @@ flowchart LR
 | Logs remotos do agente | Tabela `LogsAgente`, hub `EnviarLogs`, `GET /api/dispositivos/{id}/logs` |
 | Device Inventory | `POST /api/agentes/inventario` (agente), `GET /api/dispositivos/{id}/inventario`, `POST …/inventario/solicitacoes` — `InventarioService` (Fase 2) |
 | Remote Commands | `POST/GET /api/dispositivos/{id}/comandos…`, `PUT /api/usuarios/{id}/terminal-remoto`, hub `ExecutarComando`/`CancelarComando` — `ComandoRemotoService`, `PermissaoTerminalService` (Fase 3) |
-| Remote Sessions, WebRTC Signaling | Fases 4 e 5 |
+| Remote Sessions, WebRTC Signaling | Hubs `/hubs/acesso-remoto` (técnico) e `/hubs/agentes` (agente), `GET /api/dispositivos/{id}/sessoes-remotas` — `SessaoRemotaService`, `PermissaoAcessoNaoAssistidoService` (Fase 4) |
+| TURN (relay WebRTC) | coturn 4.19.2 no `docker-compose.yml` (perfil `turn`), credenciais de 10 min emitidas pela API — `ServidoresIce` (ADR-019) |
 
 ### Banco de dados (mesmo banco, 4 tabelas novas)
 

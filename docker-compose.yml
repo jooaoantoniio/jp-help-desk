@@ -43,6 +43,11 @@ services:
       Jwt__ChaveSecreta: ${JWT_CHAVE_SECRETA:?Defina JWT_CHAVE_SECRETA no arquivo .env}
       Seed__SenhaUsuariosTeste: ${SENHA_USUARIOS_TESTE:?Defina SENHA_USUARIOS_TESTE no arquivo .env}
       Seed__ChamadosDemonstracao: "true"
+      # Acesso remoto pelo relay (perfil "turn" abaixo). Sem TURN_IP e TURN_SEGREDO, só conexão direta (mesma rede).
+      AcessoRemoto__Stun__0: "${TURN_IP:+stun:${TURN_IP}:3478}"
+      AcessoRemoto__Turn__Urls__0: "${TURN_IP:+turn:${TURN_IP}:3478?transport=udp}"
+      AcessoRemoto__Turn__Urls__1: "${TURN_IP:+turn:${TURN_IP}:3478?transport=tcp}"
+      AcessoRemoto__Turn__SegredoCompartilhado: ${TURN_SEGREDO:-}
     restart: unless-stopped
 
   web:
@@ -51,6 +56,45 @@ services:
       - api
     ports:
       - "${PORTA_WEB:-8080}:8080"
+    restart: unless-stopped
+
+  # TURN do acesso remoto (ADR-015): relay quando o navegador e o computador não se alcançam direto.
+  # Opcional: docker compose --profile turn up -d   (precisa de TURN_IP e TURN_SEGREDO no .env).
+  # Só em Linux: rede do host, como o coturn recomenda (faixa grande de portas pelo NAT do Docker fica lenta).
+  # Portas: 3478 UDP/TCP e 49160-49260 UDP liberadas no firewall.
+  turn:
+    image: coturn/coturn:4.19.2
+    profiles: ["turn"]
+    network_mode: host
+    environment:
+      TURN_IP: ${TURN_IP:-}
+      TURN_SEGREDO: ${TURN_SEGREDO:-}
+    entrypoint: ["/bin/sh", "-c"]
+    # O segredo vai para um arquivo só do processo, não para a linha de comando (que outros usuários do host veem).
+    # Relay só entre clientes: endereços internos são negados como destino (o TURN não vira porta de entrada para a
+    # rede interna); o próprio endereço do TURN é liberado, para os dois lados se falarem pelo relay.
+    # Na 4.19, DTLS e a CLI de administração já vêm desligados (as opções --no-dtls/--no-cli foram removidas).
+    command:
+      - |
+        set -eu
+        if [ -z "$$TURN_IP" ] || [ "$${#TURN_SEGREDO}" -lt 32 ]; then
+          echo "Defina TURN_IP e TURN_SEGREDO (32+ caracteres) no .env" >&2
+          exit 1
+        fi
+        umask 077
+        printf 'static-auth-secret=%s\n' "$$TURN_SEGREDO" > /tmp/segredo.conf
+        unset TURN_SEGREDO
+        exec turnserver -c /tmp/segredo.conf --log-file=stdout --no-software-attribute \
+          --listening-ip="$$TURN_IP" --relay-ip="$$TURN_IP" --listening-port=3478 --min-port=49160 --max-port=49260 \
+          --use-auth-secret --realm=jphelpdesk --fingerprint --stale-nonce=600 \
+          --no-tls --no-tcp-relay --no-multicast-peers --user-quota=12 --total-quota=240 \
+          --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=10.0.0.0-10.255.255.255 \
+          --denied-peer-ip=100.64.0.0-100.127.255.255 --denied-peer-ip=127.0.0.0-127.255.255.255 \
+          --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255 \
+          --denied-peer-ip=192.168.0.0-192.168.255.255 --denied-peer-ip=::1 \
+          --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff \
+          --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff \
+          --allowed-peer-ip="$$TURN_IP"
     restart: unless-stopped
 
 volumes:

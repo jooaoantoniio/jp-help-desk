@@ -2,10 +2,13 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using HelpDesk.Agent.SessionHelper.Barra;
 using HelpDesk.Agent.SessionHelper.Captura;
+using HelpDesk.Agent.SessionHelper.Entrada;
+using HelpDesk.Agent.SessionHelper.Ipc;
 
 namespace HelpDesk.Agent.Tests.SessionHelper;
 
 /// <summary>A barra de verdade (janela Win32) nesta sessão.</summary>
+[Collection(nameof(CursorRealColecao))]
 public partial class BarraSessaoTests
 {
     private static BarraSessao Abrir(Action aoEncerrar)
@@ -74,6 +77,39 @@ public partial class BarraSessaoTests
         Assert.Contains("Ana Técnica está vendo esta tela", TextosDosFilhos(barra.Janela));
         Assert.Equal("Acesso remoto: Ana Técnica está vendo esta tela", barra.Texto);
         Assert.True(IsWindowVisible(barra.Janela)); // a sessão continua, com a barra
+    }
+
+    [Fact]
+    public void Clique_de_mouse_de_verdade_no_so_ver_tira_o_controle()
+    {
+        // Os outros testes usam BM_CLICK (mensagem direta ao botão). Este usa SendInput, como o clique físico do usuário
+        // e como o mouse do técnico chega pelo helper.
+        Assert.SkipWhen(Process.GetCurrentProcess().SessionId == 0, "Sessão 0 não tem área de trabalho visível.");
+        var retiradas = 0;
+        using var barra = new BarraSessao(new OpcoesBarra("Ana Técnica"), () => { }, () => Interlocked.Increment(ref retiradas));
+        var soVer = FindWindowExW(barra.Janela, 0, "Button", "Só ver");
+        Assert.True(GetWindowRect(soVer, out var r));
+        var monitor = CapturaTela.Monitores().First(m => m.Principal);
+        ushort X(int px) => (ushort)((px - monitor.X) * 65535L / (monitor.Largura - 1));
+        ushort Y(int py) => (ushort)((py - monitor.Y) * 65535L / (monitor.Altura - 1));
+        var (cx, cy) = (X((r.Esquerda + r.Direita) / 2), Y((r.Topo + r.Baixo) / 2));
+        Assert.True(GetCursorPos(out var original));
+        using var injetor = new InjetorEntrada(monitor);
+        try
+        {
+            Assert.True(injetor.Aplicar(EventoEntrada.Mover(cx, cy)));
+            Thread.Sleep(100);
+            Assert.True(injetor.Aplicar(EventoEntrada.Botao(BotaoMouse.Esquerdo, true, cx, cy)));
+            Thread.Sleep(50);
+            Assert.True(injetor.Aplicar(EventoEntrada.Botao(BotaoMouse.Esquerdo, false, cx, cy)));
+
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref retiradas) == 1, 3000), "o clique de mouse no Só ver não teve efeito");
+            Assert.Equal("Acesso remoto: Ana Técnica está vendo esta tela", barra.Texto);
+        }
+        finally
+        {
+            SetCursorPos(original.X, original.Y);
+        }
     }
 
     [Fact]
@@ -163,6 +199,28 @@ public partial class BarraSessaoTests
     [LibraryImport("user32.dll")]
     private static partial nint GetWindowLongPtrW(nint janela, int indice);
 
+    private struct Retangulo
+    {
+        public int Esquerda, Topo, Direita, Baixo;
+    }
+
+    private struct Ponto
+    {
+        public int X, Y;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowRect(nint janela, out Retangulo retangulo);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCursorPos(out Ponto ponto);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetCursorPos(int x, int y);
+
     [LibraryImport("user32.dll")]
     private static partial nint SendMessageW(nint janela, uint mensagem, nint wParam, nint lParam);
 
@@ -172,3 +230,7 @@ public partial class BarraSessaoTests
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int GetWindowTextW(nint janela, [Out] char[] texto, int maximo);
 }
+
+/// <summary>Testes que movem e clicam com o cursor real: um de cada vez, nunca em paralelo com outros.</summary>
+[CollectionDefinition(nameof(CursorRealColecao), DisableParallelization = true)]
+public class CursorRealColecao;

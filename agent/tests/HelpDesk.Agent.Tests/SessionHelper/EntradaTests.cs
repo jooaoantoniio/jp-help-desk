@@ -7,6 +7,7 @@ using HelpDesk.Agent.SessionHelper.Ipc;
 namespace HelpDesk.Agent.Tests.SessionHelper;
 
 /// <summary>Formato dos eventos de entrada, tradução do navegador, tabela de teclas e coordenadas.</summary>
+[Collection(nameof(CursorRealColecao))]
 public partial class EntradaTests
 {
     // ---------- Evento binário (serviço → helper) ----------

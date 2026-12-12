@@ -459,6 +459,24 @@ public class AcessoRemotoTests(ApiFactory api)
     }
 
     [Fact]
+    public void URLs_em_branco_do_ambiente_sao_ignoradas()
+    {
+        var opcoes = Options.Create(new AcessoRemotoOptions
+        {
+            Stun = [""],
+            Turn = new() { Urls = [" ", "turn:turn.empresa.com:3478?transport=tcp"], SegredoCompartilhado = "s" }
+        });
+
+        var servidores = new ServidoresIce(opcoes, TimeProvider.System).Para(Guid.NewGuid());
+
+        Assert.Equal(["turn:turn.empresa.com:3478?transport=tcp"], Assert.Single(servidores).Urls);
+        Assert.Empty(new ServidoresIce(Options.Create(new AcessoRemotoOptions
+        {
+            Turn = new() { Urls = [""], SegredoCompartilhado = "s" }
+        }), TimeProvider.System).Para(Guid.NewGuid()));
+    }
+
+    [Fact]
     public void Sem_segredo_o_TURN_nao_e_oferecido()
     {
         var opcoes = Options.Create(new AcessoRemotoOptions { Turn = new() { Urls = ["turn:x:3478"] } });

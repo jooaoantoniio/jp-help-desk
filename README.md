@@ -144,6 +144,9 @@ Acesse **http://localhost:8080** (Swagger em http://localhost:8080/swagger). O c
 a API (que cria o banco pelas migrations e carrega dados de demonstração) e o frontend servido pelo nginx.
 Os segredos ficam no `.env`, que não é versionado.
 
+Para o acesso remoto entre redes diferentes, há um TURN (coturn) opcional: preencha `TURN_IP` e `TURN_SEGREDO` no
+`.env` e suba com `docker compose --profile turn up -d` (só em Linux; detalhes no ADR-019).
+
 ### Opção 2 — Local
 
 **Pré-requisitos:** [.NET SDK 10](https://dotnet.microsoft.com/download), [Node.js 24](https://nodejs.org/) e

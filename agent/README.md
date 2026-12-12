@@ -117,7 +117,8 @@ captura usa GDI, porque a Duplicação da Área de Trabalho não existe lá.
 ele, o técnico recebe essa instrução como motivo da falha; o resto do agente funciona.
 
 Modelo de acesso (aceite do usuário ou trava local + permissão, barra sempre visível) e detalhes técnicos:
-[ADR-015 a ADR-018](../docs/remote-management/decisoes.md).
+[ADR-015 a ADR-019](../docs/remote-management/decisoes.md). Fora da rede local, o vídeo passa pelo TURN (coturn) do
+docker-compose, se ele estiver configurado no servidor.
 
 ## Rodar em desenvolvimento (sem administrador)
 

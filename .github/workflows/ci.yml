@@ -85,6 +85,55 @@ jobs:
             agent/installer/msi/bin/x64/Release/JpHelpDeskAgent.msi
           retention-days: 14
 
+  relay:
+    name: Relay TURN (coturn do compose + WebRTC do agente)
+    # O coturn só roda em contêiner Linux; o código WebRTC do agente (SIPSorcery) não depende do Windows, então os
+    # testes do relay rodam aqui, compilados com EnableWindowsTargeting (ADR-015, parte 5).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Subir o coturn (perfil "turn" do docker-compose)
+        run: |
+          set -euo pipefail
+          IP=$(hostname -I | awk '{print $1}')
+          SEGREDO=$(openssl rand -hex 32)
+          echo "::add-mask::$SEGREDO"
+          # Os outros serviços não sobem aqui, mas o compose exige as variáveis deles para ler o arquivo.
+          {
+            echo "SQL_SA_PASSWORD=nao-usado"
+            echo "JWT_CHAVE_SECRETA=nao-usado"
+            echo "SENHA_USUARIOS_TESTE=nao-usado"
+            echo "TURN_IP=$IP"
+            echo "TURN_SEGREDO=$SEGREDO"
+          } > .env
+          docker compose --profile turn up --detach turn
+          for i in $(seq 1 30); do
+            if ss -lun | grep -q "$IP:3478"; then echo "coturn pronto após ${i}s"; break; fi
+            sleep 1
+          done
+          ss -lun | grep -q "$IP:3478"
+          echo "JPHELPDESK_TURN_URL=turn:$IP:3478?transport=udp" >> "$GITHUB_ENV"
+          echo "JPHELPDESK_TURN_SEGREDO=$SEGREDO" >> "$GITHUB_ENV"
+
+      - name: Testar o relay (os dois lados só pelo TURN; ignorado = falha)
+        run: >
+          dotnet run --project agent/tests/HelpDesk.Agent.Tests --configuration Release -p:EnableWindowsTargeting=true
+          -- -class HelpDesk.Agent.Tests.RemoteAccess.RelayTurnTests -failSkips
+
+      - name: Log do coturn
+        if: always()
+        run: docker compose logs --no-color turn
+
+      - name: Derrubar o coturn
+        if: always()
+        run: docker compose --profile turn down
+
   frontend:
     name: Frontend (79 testes + build)
     runs-on: ubuntu-latest
@@ -130,6 +179,9 @@ jobs:
             echo "SENHA_USUARIOS_TESTE=$SENHA"
           } > .env
           echo "SENHA_TESTE=$SENHA" >> "$GITHUB_ENV"
+
+      - name: Validar o compose com o perfil do TURN
+        run: docker compose --profile turn config --quiet
 
       - name: Construir e subir (docker compose)
         run: docker compose up --detach --build --wait --wait-timeout 300
