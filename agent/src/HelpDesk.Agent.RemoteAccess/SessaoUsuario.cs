@@ -20,6 +20,12 @@ public interface IAmbienteSessao
     /// <summary>Sessão que está na tela física (console), se houver alguém conectado nela.</summary>
     SessaoUsuario? SessaoAtiva();
 
+    /// <summary>
+    /// Sessão na tela física mesmo sem ninguém conectado (tela de login); <c>null</c> se não houver. Só o acesso não
+    /// assistido usa, e só como SYSTEM (ADR-018, 4b).
+    /// </summary>
+    int? SessaoConsole() => SessaoAtiva()?.SessaoId;
+
     /// <summary>Mostra "Permitir/Negar" na sessão e espera a resposta (no máximo <paramref name="limite"/>).</summary>
     Task<RespostaAceite> PerguntarAsync(int sessaoId, string titulo, string mensagem, TimeSpan limite, CancellationToken ct);
 }
@@ -31,7 +37,7 @@ public interface IAmbienteSessao
 /// </summary>
 /// <remarks>
 /// O botão padrão é "Não" (Enter ou Esc não permitem por engano). Sessões remotas (RDP) e várias sessões ficam para a
-/// parte 4 da Fase 4.
+/// parte 4c da Fase 4.
 /// </remarks>
 public sealed partial class AmbienteSessaoWindows : IAmbienteSessao
 {
@@ -51,6 +57,12 @@ public sealed partial class AmbienteSessaoWindows : IAmbienteSessao
 
         var dominio = Consultar(sessao, WtsDomainName);
         return new SessaoUsuario((int)sessao, string.IsNullOrEmpty(dominio) ? nome : $@"{dominio}\{nome}");
+    }
+
+    public int? SessaoConsole()
+    {
+        var sessao = WTSGetActiveConsoleSessionId();
+        return sessao == SemSessao ? null : (int)sessao;
     }
 
     public Task<RespostaAceite> PerguntarAsync(int sessaoId, string titulo, string mensagem, TimeSpan limite, CancellationToken ct) =>

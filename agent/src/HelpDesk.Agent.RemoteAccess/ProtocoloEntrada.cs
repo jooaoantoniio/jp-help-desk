@@ -11,7 +11,8 @@ namespace HelpDesk.Agent.RemoteAccess;
 /// <item><c>{"t":"b","b":0,"d":true,"x":..,"y":..}</c> — botão 0/1/2 (esquerdo/meio/direito) apertado (d) ou solto;</item>
 /// <item><c>{"t":"w","d":120,"h":false}</c> — roda (positivo = para cima/direita, até ±1200);</item>
 /// <item><c>{"t":"k","c":"KeyA","d":true}</c> — tecla física (KeyboardEvent.code) apertada ou solta;</item>
-/// <item><c>{"t":"r"}</c> — soltar tudo.</item>
+/// <item><c>{"t":"r"}</c> — soltar tudo;</item>
+/// <item><c>{"t":"cad"}</c> — Ctrl+Alt+Del (o serviço decide se pode: trava do não assistido e política do Windows).</item>
 /// </list>
 /// </summary>
 public static class ProtocoloEntrada
@@ -45,6 +46,7 @@ public static class ProtocoloEntrada
                 "k" when Texto(r, "c", out var codigo) && Teclado.Scancode(codigo) is { } scancode && Logico(r, "d", out var d)
                     => EventoEntrada.Tecla(scancode, d),
                 "r" => EventoEntrada.SoltarTudo(),
+                "cad" => EventoEntrada.CtrlAltDel(),
                 _ => null,
             };
         }

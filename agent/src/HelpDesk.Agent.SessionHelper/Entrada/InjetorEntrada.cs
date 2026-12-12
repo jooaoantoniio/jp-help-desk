@@ -17,7 +17,8 @@ public interface IInjetorEntrada : IDisposable
 /// <summary>
 /// <c>SendInput</c> do Windows. Teclas vão por scancode (o layout da máquina decide o caractere); o mouse vai em
 /// coordenadas absolutas da área de trabalho virtual, calculadas a partir do monitor transmitido. Só funciona dentro
-/// da sessão e da área de trabalho do usuário — por isso fica no helper, nunca no serviço.
+/// da sessão e da área de trabalho que está na tela — por isso fica no helper, nunca no serviço. Como SYSTEM (serviço
+/// instalado), alcança também janelas de administrador, a tela de login e o UAC (o UIPI não bloqueia SYSTEM).
 /// </summary>
 public sealed partial class InjetorEntrada(MonitorSessao monitor) : IInjetorEntrada
 {
@@ -151,7 +152,12 @@ public sealed partial class InjetorEntrada(MonitorSessao monitor) : IInjetorEntr
         _ => pressionado ? 0x0020u : 0x0040u,
     };
 
-    private static bool Enviar(Input input) => SendInput(1, [input], Marshal.SizeOf<Input>()) == 1;
+    private static bool Enviar(Input input)
+    {
+        // Na área de trabalho que está na tela (como SYSTEM, inclusive tela de login e UAC).
+        AreaTrabalhoEntrada.Seguir();
+        return SendInput(1, [input], Marshal.SizeOf<Input>()) == 1;
+    }
 
     // ---------- Win32 ----------
 

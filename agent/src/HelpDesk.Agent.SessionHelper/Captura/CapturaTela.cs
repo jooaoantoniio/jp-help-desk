@@ -35,7 +35,7 @@ public sealed class CapturaIndisponivelException(string mensagem, Exception? int
 /// <summary>
 /// Captura por DXGI Desktop Duplication: o Windows entrega só quando a tela muda, direto da placa de vídeo, com
 /// custo baixo. Precisa rodar na sessão do usuário (a sessão 0 do serviço não tem tela). A imagem não inclui o
-/// ponteiro do mouse: a posição e a forma vêm à parte (<see cref="Ponteiro"/>) e o helper o desenha. Ao trocar de resolução ou de área de trabalho, a duplicação é recriada sozinha.
+/// ponteiro do mouse: a posição e a forma vêm à parte (<see cref="Ponteiro"/>) e o helper o desenha. Ao trocar de resolução ou de área de trabalho, a duplicação é recriada sozinha — na área de trabalho que estiver na tela (<see cref="AreaTrabalhoEntrada"/>), inclusive a segura quando o helper roda como SYSTEM.
 /// </summary>
 public sealed partial class CapturaTela : ICapturaTela
 {
@@ -69,6 +69,7 @@ public sealed partial class CapturaTela : ICapturaTela
     public static List<MonitorSessao> Monitores()
     {
         GarantirPixelsFisicos();
+        AreaTrabalhoEntrada.Seguir();
         var lista = new List<MonitorSessao>();
         using var fabrica = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
         foreach (var (a, s) in Saidas(fabrica))
@@ -85,6 +86,12 @@ public sealed partial class CapturaTela : ICapturaTela
 
     public bool Capturar(int esperaMs)
     {
+        // Tela de login/bloqueio/UAC entrou ou saiu: a duplicação é da área de trabalho anterior (só como SYSTEM).
+        if (AreaTrabalhoEntrada.Seguir())
+        {
+            Liberar();
+        }
+
         if (_duplicacao is null)
         {
             Iniciar();
@@ -217,6 +224,11 @@ public sealed partial class CapturaTela : ICapturaTela
         catch (SharpGenException e)
         {
             Liberar();
+            if (AreaTrabalhoEntrada.NomeAtual() is null)
+            {
+                throw new CapturaIndisponivelException(
+                    "A área de trabalho segura (tela de bloqueio, login ou UAC) está na tela; só o agente instalado como serviço consegue vê-la.", e);
+            }
             throw new CapturaIndisponivelException($"Não foi possível capturar a tela do monitor {_indiceMonitor}: {e.Message}", e);
         }
         finally

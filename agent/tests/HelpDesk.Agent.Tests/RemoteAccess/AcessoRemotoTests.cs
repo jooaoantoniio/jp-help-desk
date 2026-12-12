@@ -30,7 +30,11 @@ public class AcessoRemotoTests
         public TaskCompletionSource? Segurar { get; set; }
         public List<string> Perguntas { get; } = [];
 
+        public int? Console { get; set; }
+
         public SessaoUsuario? SessaoAtiva() => Sessao;
+
+        public int? SessaoConsole() => Sessao?.SessaoId ?? Console;
 
         public async Task<RespostaAceite> PerguntarAsync(int sessaoId, string titulo, string mensagem, TimeSpan limite, CancellationToken ct)
         {
@@ -86,6 +90,9 @@ public class AcessoRemotoTests
     private sealed class Lancador : ILancadorHelper
     {
         public int Iniciados;
+        public int? SessaoIniciada;
+        public bool TelaSegura { get; set; }
+        public bool AlcancaTelaSegura => TelaSegura;
         public volatile bool BarraAberta;
         public BarraFalsa? Barra;
         public OpcoesBarra? OpcoesBarra;
@@ -96,6 +103,7 @@ public class AcessoRemotoTests
         public IProcessoHelper Iniciar(int sessaoId, string pipe)
         {
             Interlocked.Increment(ref Iniciados);
+            SessaoIniciada = sessaoId;
             var recursos = new RecursosHelper(
                 () => [new MonitorSessao(0, @"\\.\DISPLAY1", 0, 0, 64, 48, true)],
                 _ => new CapturaFalsa(),
@@ -171,6 +179,21 @@ public class AcessoRemotoTests
         public override bool Liberado() => Liberada;
     }
 
+    private sealed class CtrlAltDelFalso : ICtrlAltDel
+    {
+        public int Enviados;
+        public string? Recusa { get; set; }
+
+        public string? Enviar()
+        {
+            if (Recusa is null)
+            {
+                Interlocked.Increment(ref Enviados);
+            }
+            return Recusa;
+        }
+    }
+
     private sealed class Cenario
     {
         public AmbienteFalso Ambiente { get; } = new();
@@ -179,9 +202,11 @@ public class AcessoRemotoTests
         public VideoFalso Video { get; } = new();
         public CanalSessoesDeTeste Canal { get; } = new();
         public CancellationTokenSource Conexao { get; } = new();
+        public CtrlAltDelFalso CtrlAltDel { get; } = new();
+        public LoggerDeTeste<AcessoRemoto> Log { get; } = new();
         public AcessoRemoto Acesso { get; }
 
-        public Cenario() => Acesso = new AcessoRemoto(Ambiente, Trava, Lancador, _ => Video, TimeProvider.System, NullLogger<AcessoRemoto>.Instance);
+        public Cenario() => Acesso = new AcessoRemoto(Ambiente, Trava, Lancador, CtrlAltDel, _ => Video, TimeProvider.System, Log);
 
         public void Receber(SessaoRemotaAgente? pedido = null) => Acesso.Receber(pedido ?? Pedido, Canal, Conexao.Token);
 
@@ -300,6 +325,50 @@ public class AcessoRemotoTests
         var final = await c.FinalAsync();
         Assert.Equal(StatusSessaoAgente.Encerrada, final.Status);
         Assert.Equal(@"EMPRESA\joao", final.UsuarioLocal);
+    }
+
+    // ---------- Tela de login (ADR-018, 4b) ----------
+
+    [Fact]
+    public async Task Nao_assistido_como_SYSTEM_sem_ninguem_conectado_abre_a_tela_de_login_com_a_barra()
+    {
+        var c = new Cenario();
+        c.Trava.Liberada = true;
+        c.Ambiente.Sessao = null;
+        c.Ambiente.Console = 1;
+        c.Lancador.TelaSegura = true;
+
+        c.Receber(Pedido with { NaoAssistido = true, Controle = true });
+        await Esperar.AteAsync(() => c.Canal.Sinais.Any(s => s.Tipo == TiposSinal.Oferta), Limite);
+
+        Assert.Equal(1, c.Lancador.SessaoIniciada);
+        Assert.Empty(c.Ambiente.Perguntas);
+        Assert.True(c.Lancador.BarraAberta); // quem chegar à tela de login vê o aviso
+        Assert.Equal(AcessoRemoto.TelaDeLogin, c.Canal.Atualizacoes.Last().UsuarioLocal);
+
+        c.Acesso.Encerrar(Pedido.SessaoId);
+        Assert.Equal(AcessoRemoto.TelaDeLogin, (await c.FinalAsync()).UsuarioLocal);
+    }
+
+    [Theory]
+    [InlineData(false, true)]  // assistido: não há a quem perguntar
+    [InlineData(true, false)]  // não assistido fora do serviço: o helper não veria a tela de login
+    public async Task Sem_ninguem_conectado_so_o_nao_assistido_como_SYSTEM_abre_a_tela_de_login(bool naoAssistido, bool telaSegura)
+    {
+        var c = new Cenario();
+        c.Trava.Liberada = true;
+        c.Ambiente.Sessao = null;
+        c.Ambiente.Console = 1;
+        c.Lancador.TelaSegura = telaSegura;
+
+        c.Receber(Pedido with { NaoAssistido = naoAssistido });
+        var final = await c.FinalAsync();
+
+        Assert.Equal(StatusSessaoAgente.Recusada, final.Status);
+        Assert.Contains("Nenhum usuário", final.Mensagem);
+        Assert.Equal(naoAssistido, final.Mensagem!.Contains("instalado como serviço"));
+        Assert.Empty(c.Ambiente.Perguntas);
+        Assert.Equal(0, c.Lancador.Iniciados);
     }
 
     [Theory]
@@ -498,6 +567,66 @@ public class AcessoRemotoTests
         c.Acesso.Encerrar(PedidoControle.SessaoId);
         await c.FinalAsync();
         Assert.True(c.Lancador.Injetor.Solturas >= 1); // fim da sessão solta tudo
+    }
+
+    // ---------- Ctrl+Alt+Del (ADR-018, 4b) ----------
+
+    [Fact]
+    public async Task Ctrl_Alt_Del_com_a_trava_liberada_vai_pelo_servico_uma_vez_e_nunca_ao_helper()
+    {
+        var c = await AtivaAsync(PedidoControle);
+        c.Trava.Liberada = true;
+
+        c.Video.Entrada("""{"t":"k","c":"KeyA","d":true}""");
+        c.Video.Entrada("""{"t":"cad"}""");
+        c.Video.Entrada("""{"t":"cad"}"""); // clique repetido: ignorado (intervalo mínimo)
+        c.Video.Entrada("""{"t":"k","c":"KeyA","d":false}""");
+
+        await Esperar.AteAsync(() => c.Lancador.Injetor!.Aplicados.Count == 2, Limite);
+        Assert.Equal(1, c.CtrlAltDel.Enviados);
+        Assert.DoesNotContain(c.Lancador.Injetor!.Aplicados, e => e.Tipo == TipoEntrada.CtrlAltDel);
+        Assert.Contains(c.Log.Mensagens, m => m.Texto.Contains("enviou Ctrl+Alt+Del"));
+
+        c.Acesso.Encerrar(PedidoControle.SessaoId);
+        await c.FinalAsync();
+    }
+
+    [Fact]
+    public async Task Ctrl_Alt_Del_com_a_trava_bloqueada_nao_e_enviado()
+    {
+        var c = await AtivaAsync(PedidoControle); // assistido, trava bloqueada
+        c.Video.Entrada("""{"t":"cad"}""");
+        c.Video.Entrada("""{"t":"k","c":"KeyA","d":true}""");
+
+        await Esperar.AteAsync(() => c.Lancador.Injetor!.Aplicados.Count == 1, Limite);
+        Assert.Equal(0, c.CtrlAltDel.Enviados);
+        Assert.Contains(c.Log.Mensagens, m => m.Texto.Contains("Ctrl+Alt+Del") && m.Texto.Contains("trava"));
+
+        c.Acesso.Encerrar(PedidoControle.SessaoId);
+        await c.FinalAsync();
+    }
+
+    [Fact]
+    public async Task Ctrl_Alt_Del_depois_do_so_ver_nao_e_enviado()
+    {
+        var c = await AtivaAsync(PedidoControle);
+        c.Trava.Liberada = true;
+        c.Lancador.Barra!.ClicarSoVer();
+        await Esperar.AteAsync(() => c.Canal.Atualizacoes.Any(a => a.ControleRetirado), Limite);
+
+        c.Video.Entrada("""{"t":"cad"}""");
+        await Task.Delay(300);
+
+        Assert.Equal(0, c.CtrlAltDel.Enviados);
+        c.Acesso.Encerrar(PedidoControle.SessaoId);
+        await c.FinalAsync();
+    }
+
+    [Fact]
+    public void Ctrl_Alt_Del_e_um_evento_proprio_que_o_helper_recusa()
+    {
+        Assert.Equal(EventoEntrada.CtrlAltDel(), ProtocoloEntrada.Ler("""{"t":"cad"}"""));
+        Assert.Throws<InvalidDataException>(() => EventoEntrada.Ler(EventoEntrada.CtrlAltDel().Serializar()));
     }
 
     [Fact]

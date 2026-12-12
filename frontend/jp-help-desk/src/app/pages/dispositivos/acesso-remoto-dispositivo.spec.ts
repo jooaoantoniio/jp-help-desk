@@ -172,9 +172,9 @@ describe('AcessoRemotoDispositivo', () => {
       return e;
     }
 
-    async function sessaoComControle() {
+    async function sessaoComControle(d: Dispositivo = dispositivo) {
       hub.respostaIniciar = { sessao: sessaoRemota('SOLICITADA', { controle: true }), servidoresIce: [] };
-      const fixture = criar();
+      const fixture = criar(d);
       http.expectOne((r) => r.url === historicoUrl).flush(pagina([]));
       digitarMotivo(fixture, 'Chamado #9');
       const caixa = el(fixture, 'controle') as HTMLInputElement;
@@ -243,6 +243,23 @@ describe('AcessoRemotoDispositivo', () => {
       expect(ponteiro(video, 'contextmenu', 500, 500, 2).defaultPrevented).toBe(false);
       ponteiro(video, 'pointerdown', 500, 500);
       expect(canal.enviadas).toEqual([]);
+    });
+
+    it('Ctrl+Alt+Del só aparece com controle e com a trava do não assistido no computador', async () => {
+      const semTrava = await sessaoComControle();
+      expect(el(semTrava.fixture, 'ctrl-alt-del')).toBeNull();
+
+      TestBed.resetTestingModule();
+      hub = new HubFalso();
+      peers = [];
+      const { fixture, canal } = await sessaoComControle({ ...dispositivo, acessoNaoAssistidoHabilitado: true });
+      el(fixture, 'ctrl-alt-del')!.click();
+      expect(canal.json()).toEqual([{ t: 'cad' }]);
+
+      // "Só ver" do usuário: o botão some e nada mais vai.
+      hub.emitir('SessaoAtualizada', sessaoRemota('ATIVA', { controle: true, controleRetiradoEm: '2026-12-12T10:00:00Z' }));
+      TestBed.tick();
+      expect(el(fixture, 'ctrl-alt-del')).toBeNull();
     });
 
     it('sessão só de ver não captura o teclado nem o mouse, e o histórico mostra o modo', async () => {

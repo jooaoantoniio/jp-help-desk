@@ -48,6 +48,13 @@ if (args.Length > 0 && args[0] == RemocaoAgente.Comando)
         return 1;
     }
 
+    // Ctrl+Alt+Del remoto: a política do Windows foi ligada junto com a trava do não assistido; sai com o agente.
+    if (opcoes.ProtegerDiretorioDados)
+    {
+        PoliticaAcessoNaoAssistido.AoDesinstalar(Path.Combine(opcoes.DiretorioDados, ArquivoConfiguracao.NomeArquivo),
+            PoliticaCtrlAltDel.DaMaquina(), Console.Out);
+    }
+
     return RemocaoAgente.Executar(provedorChave, opcoes.DiretorioDados, Console.Out);
 }
 
@@ -68,10 +75,17 @@ if (args.Length > 0 && args[0] == ComandoConfigurar.Comando)
             ProtecaoDiretorio.Aplicar(opcoes.DiretorioDados);
         }
 
+        var dados = ComandoConfigurar.Interpretar(args);
         ConfiguracaoInstalador.Aplicar(
-            ComandoConfigurar.Interpretar(args),
+            dados,
             Path.Combine(opcoes.DiretorioDados, ArquivoConfiguracao.NomeArquivo),
             opcoes.PermitirHttpLocal);
+
+        // Ctrl+Alt+Del remoto só com a trava do não assistido (ADR-018, 4b). Omitida: mantém como está.
+        if (opcoes.ProtegerDiretorioDados && dados.AcessoNaoAssistido is { } naoAssistido)
+        {
+            PoliticaCtrlAltDel.DaMaquina().Aplicar(naoAssistido);
+        }
         return 0;
     }
     catch (Exception e) when (e is ConfiguracaoInvalidaException or IOException or UnauthorizedAccessException)
@@ -111,7 +125,9 @@ if (args.Length > 0 && args[0] == ComandoAcessoNaoAssistido.Comando)
         return 1;
     }
 
-    return ComandoAcessoNaoAssistido.Executar(args, Path.Combine(opcoes.DiretorioDados, ArquivoConfiguracao.NomeArquivo), Console.Out);
+    // Em desenvolvimento (pasta não protegida) a política do Windows não é tocada.
+    return ComandoAcessoNaoAssistido.Executar(args, Path.Combine(opcoes.DiretorioDados, ArquivoConfiguracao.NomeArquivo), Console.Out,
+        opcoes.ProtegerDiretorioDados ? PoliticaCtrlAltDel.DaMaquina() : null);
 }
 
 // ---------- Pasta de dados protegida (antes de qualquer log em arquivo) ----------
@@ -175,6 +191,7 @@ builder.Services.AddSingleton<TravaAcessoNaoAssistido>();
 builder.Services.AddSingleton<IAmbienteSessao, AmbienteSessaoWindows>();
 builder.Services.AddSingleton<ILancadorHelper>(new LancadorHelperWindows(
     Environment.ProcessPath ?? throw new InvalidOperationException("Caminho do executável do agente desconhecido.")));
+builder.Services.AddSingleton<ICtrlAltDel>(new CtrlAltDelWindows(PoliticaCtrlAltDel.DaMaquina()));
 builder.Services.AddSingleton<Func<SessaoRemotaAgente, IConexaoVideo>>(sp =>
 {
     var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger<ConexaoWebRtc>();

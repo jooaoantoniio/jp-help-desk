@@ -530,7 +530,7 @@ blocos com commit próprio: **4a** não assistido, **4b** área de trabalho segu
   (com quem estava na tela) no lugar de `_ACEITA`, e `PERMISSAO_ACESSO_NAO_ASSISTIDO_CONCEDIDA`/`_REVOGADA`.
 - **No navegador:** a opção "Sem pedir licença" só aparece para quem tem a permissão, e só em computador com a trava
   liberada; a API confere as duas coisas de qualquer forma.
-- **Ainda não (4b):** sem usuário logado (tela de login), o pedido continua recusado.
+- Sem usuário logado (tela de login): ver a 4b.
 
 **Limitações conhecidas (4a):**
 - Desligar a trava local no meio de uma sessão não derruba a sessão já aberta (vale para os pedidos seguintes); quem
@@ -559,3 +559,52 @@ blocos com commit próprio: **4a** não assistido, **4b** área de trabalho segu
   - o ADMIN retirou a permissão pela API no meio da sessão: o técnico viu "Encerrada: Administrador retirou a
     permissão...", a barra sumiu da tela, e a auditoria e o histórico registraram tudo;
   - depois, com a trava desligada, o teste do controle assistido (parte 3) passou de novo inteiro.
+
+**4b — Área de trabalho segura (decisões técnicas):**
+- **O helper segue a área de trabalho de entrada.** Captura DXGI, `SendInput` e janelas valem para a área de trabalho
+  da *thread*. Antes de cada captura e de cada evento de entrada, a thread vai para a área de trabalho que está na tela
+  (`OpenInputDesktop` + `SetThreadDesktop`): `Default` ou `Winlogon` (tela de login, bloqueio, Ctrl+Alt+Del e
+  UAC seguro). Se ela mudou, a duplicação DXGI é recriada. Só o SYSTEM abre a Winlogon; fora do serviço nada muda e a
+  captura avisa que a área segura só é vista com o agente instalado.
+- **Janelas de administrador:** como SYSTEM, o UIPI não bloqueia o `SendInput` do helper.
+- **A barra em toda área de trabalho:** a primeira é criada na do processo (sem ela, nada é transmitido). A cada 0,5 s,
+  se a área de trabalho de entrada é nova, uma barra a mais é criada lá e fica até o fim. "Encerrar" e "Só ver" valem
+  uma vez em qualquer barra, e "Só ver" atualiza todas. A thread de uma barra em outra área de trabalho é MTA: no STA o
+  COM cria uma janela oculta e o `SetThreadDesktop` falha (erro 170).
+- **Tela de login sem ninguém conectado:** só no não assistido e só como SYSTEM, na sessão do console. O usuário local
+  aparece como "(tela de login: ninguém conectado)". O assistido continua recusado (não há a quem perguntar).
+- **Ctrl+Alt+Del:** mensagem `{"t":"cad"}` do botão "Ctrl+Alt+Del", que só aparece com controle e com a trava do
+  computador. Vai pela fila de entrada (na ordem), mas é tratado **no serviço** com `SendSAS`: o `SendInput` não
+  gera a sequência e o helper recusa esse tipo de evento. O agente exige controle ativo e a trava liberada, aceita no
+  máximo um a cada 2 s e registra no log.
+- **Política `SoftwareSASGeneration`:** ligar acrescenta "serviços" ao que houver (0→1, 2→3); desligar tira só isso
+  (1→apaga, 3→2). É ligada pelo `configurar` do MSI com `ACESSO_NAO_ASSISTIDO=1` e pelo comando
+  `acesso-nao-assistido habilitar`; desligada por `desabilitar`, por `ACESSO_NAO_ASSISTIDO=0` e na desinstalação
+  (só se a trava estava liberada). Em desenvolvimento (pasta não protegida) a política não é tocada.
+
+**Limitações conhecidas (4b):**
+- Se um administrador já tinha ligado "serviços" na política por conta própria, desligar a trava (ou desinstalar) também
+  o desliga.
+- Uma mutação quase equivalente sobreviveu: conferir o controle de novo na fila antes do Ctrl+Alt+Del. Sem controle, a
+  entrada já é descartada ao chegar; a conferência só cobre a corrida estreita entre um Ctrl+Alt+Del já na fila e o
+  "Só ver".
+- **Ainda sem confirmação real:** o pedido de UAC respondido "Não" pelo controle remoto e o Ctrl+Alt+Del de ponta a
+  ponta. A tela de login sem ninguém conectado foi coberta só por testes automáticos (deslogar o usuário não foi feito).
+
+**Validação (4b):**
+- Agente: tela de login só no não assistido como SYSTEM; Ctrl+Alt+Del pelo serviço (uma vez, nunca ao helper, recusado
+  com a trava bloqueada ou depois do "Só ver"); barra em várias áreas de trabalho (falsas) e barra real criada numa
+  área de trabalho aberta; troca real de área de trabalho; política no registro (numa chave temporária do usuário),
+  comando e desinstalação. Frontend: o botão só aparece com controle e trava, e manda `{"t":"cad"}`.
+- Mutações pegas: Ctrl+Alt+Del sem a trava, sem o intervalo, indo ao helper; tela de login no assistido ou sem SYSTEM;
+  barras sem propagar o "Só ver" ou encerrando duas vezes; política apagando a acessibilidade, desinstalação desligando
+  sempre, comando sem desligar; no frontend, o botão sem a trava ou sem controle.
+- Teste real com o agente **instalado como serviço** (MSI/EXE em Release com `ACESSO_NAO_ASSISTIDO=1`):
+  - instalação, trava, política (ausente→1), painel e serviço como LocalSystem;
+  - o helper abriu como SYSTEM pelo `CreateProcessAsUser` (primeira vez de verdade) e a barra disse "NÃO ASSISTIDO …
+    CONTROLANDO";
+  - o teclado remoto escreveu "Adm 7" numa **janela de teste aberta como administrador**;
+  - `desabilitar` tirou a política e `habilitar` a recolocou; a desinstalação deixou a política como antes (ausente),
+    sem sobras, e o dispositivo de teste foi revogado.
+  - Nesta máquina o UAC eleva sem perguntar (`ConsentPromptBehaviorAdmin=0`). O responsável aprovou ligá-lo só durante
+    o teste; o teste foi interrompido a pedido dele antes do UAC e do Ctrl+Alt+Del, e a máquina foi limpa.

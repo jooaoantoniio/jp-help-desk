@@ -95,3 +95,9 @@ export function mensagemTecla(codigo: string, apertada: boolean): string | null 
 
 /** Solta tudo o que estiver apertado (o vídeo perdeu o foco, a aba saiu de cena...). */
 export const MENSAGEM_SOLTAR_TUDO = JSON.stringify({ t: 'r' });
+
+/**
+ * Ctrl+Alt+Del no computador. Não dá para mandar como teclas (o Windows reserva a sequência ao teclado físico): o
+ * agente usa SendSAS, e só se a trava do acesso não assistido estiver liberada lá (ADR-018).
+ */
+export const MENSAGEM_CTRL_ALT_DEL = JSON.stringify({ t: 'cad' });

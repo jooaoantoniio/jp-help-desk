@@ -299,3 +299,17 @@ public sealed class LoggerDeTeste : Microsoft.Extensions.Logging.ILogger
     public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
         Exception? exception, Func<TState, Exception?, string> formatter) => Mensagens.Enqueue((logLevel, formatter(state, exception)));
 }
+
+/// <summary><see cref="LoggerDeTeste"/> para classes que pedem <c>ILogger&lt;T&gt;</c>.</summary>
+public sealed class LoggerDeTeste<T> : Microsoft.Extensions.Logging.ILogger<T>
+{
+    private readonly LoggerDeTeste _interno = new();
+
+    public System.Collections.Concurrent.ConcurrentQueue<(Microsoft.Extensions.Logging.LogLevel Nivel, string Texto)> Mensagens => _interno.Mensagens;
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+    public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+    public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+        Exception? exception, Func<TState, Exception?, string> formatter) => _interno.Log(logLevel, eventId, state, exception, formatter);
+}

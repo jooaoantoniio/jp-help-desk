@@ -32,7 +32,8 @@ public sealed record RecursosHelper(
         CapturaTela.Monitores,
         indice => new CapturaTela(indice),
         (largura, altura, qps, kbps) => new CodificadorWindows(new CodificadorH264(largura, altura, qps, kbps)),
-        (opcoes, aoEncerrar, aoRetirarControle) => new BarraSessao(opcoes, aoEncerrar, aoRetirarControle),
+        // Uma barra em cada área de trabalho que aparecer (inclusive a segura, como SYSTEM): ADR-018, 4b.
+        (opcoes, aoEncerrar, aoRetirarControle) => new BarraAreasTrabalho(opcoes, aoEncerrar, aoRetirarControle, TimeProvider.System),
         monitor => new InjetorEntrada(monitor),
         TimeProvider.System);
 

@@ -6,6 +6,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { Dispositivo } from '../../models/dispositivo';
 import {
+  MENSAGEM_CTRL_ALT_DEL,
   MENSAGEM_SOLTAR_TUDO,
   mensagemBotao,
   mensagemMover,
@@ -110,6 +111,12 @@ import { mensagemErro } from '../../services/erro-api';
           <button mat-stroked-button type="button" (click)="telaCheia()" [disabled]="!sessao.video()" data-testid="tela-cheia">
             <mat-icon>fullscreen</mat-icon> Tela cheia
           </button>
+          @if (sessao.controlando() && dispositivo().acessoNaoAssistidoHabilitado) {
+            <button mat-stroked-button type="button" (click)="ctrlAltDel()" data-testid="ctrl-alt-del"
+                    title="Tela de segurança do Windows (bloquear, trocar usuário, Gerenciador de Tarefas)">
+              <mat-icon>keyboard</mat-icon> Ctrl+Alt+Del
+            </button>
+          }
           <button mat-flat-button type="button" class="perigo" (click)="encerrar()" data-testid="encerrar">
             <mat-icon>stop_screen_share</mat-icon> Encerrar
           </button>
@@ -245,6 +252,11 @@ export class AcessoRemotoDispositivo {
 
   protected encerrar(): void {
     void this.sessao.encerrar();
+  }
+
+  /** Só aparece com controle e com a trava do não assistido liberada no computador (o agente confere de novo). */
+  protected ctrlAltDel(): void {
+    this.sessao.enviarEntrada(MENSAGEM_CTRL_ALT_DEL);
   }
 
   protected telaCheia(): void {

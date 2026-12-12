@@ -11,7 +11,7 @@ namespace HelpDesk.Agent.RemoteAccess;
 /// <summary>
 /// Acesso remoto no agente (Fase 4 — ADR-015 a ADR-018). Para cada pedido do servidor:
 /// <list type="number">
-/// <item>sem usuário na tela → recusa;</item>
+/// <item>sem usuário na tela → recusa (exceto não assistido como SYSTEM: a tela de login, ADR-018 4b);</item>
 /// <item>assistido: pergunta "Permitir/Negar" ao usuário; sem resposta em 60 s → negado. <b>Nada é capturado antes do
 /// "Sim".</b> Não assistido: só com a trava local liberada nesta máquina (o servidor não liga), sem pergunta;</item>
 /// <item>abre o helper na sessão do usuário (pipe protegido, PID conferido); o helper mostra a barra com o nome do
@@ -28,6 +28,7 @@ public sealed class AcessoRemoto(
     IAmbienteSessao ambiente,
     TravaAcessoNaoAssistido travaNaoAssistido,
     ILancadorHelper lancador,
+    ICtrlAltDel ctrlAltDel,
     Func<SessaoRemotaAgente, IConexaoVideo> criarConexao,
     TimeProvider tempo,
     ILogger<AcessoRemoto> logger) : IAcessoRemoto
@@ -43,6 +44,12 @@ public sealed class AcessoRemoto(
     private static readonly TimeSpan EsperaSaidaHelper = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan EsperaEncerramento = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan LimiteAvisoServidor = TimeSpan.FromSeconds(15);
+
+    /// <summary>Intervalo mínimo entre dois Ctrl+Alt+Del (um clique repetido não abre a tela várias vezes).</summary>
+    internal static readonly TimeSpan IntervaloCtrlAltDel = TimeSpan.FromSeconds(2);
+
+    /// <summary>Como a tela de login aparece em "usuário local" (histórico e auditoria).</summary>
+    public const string TelaDeLogin = "(tela de login: ninguém conectado)";
 
     private readonly Lock _trava = new();
     private Sessao? _atual;
@@ -176,12 +183,22 @@ public sealed class AcessoRemoto(
             }
 
             var usuario = ambiente.SessaoAtiva();
+
+            // Tela de login (ninguém conectado): só sem pergunta — não há a quem perguntar — e só como SYSTEM, o único
+            // que vê a área de trabalho segura. A barra aparece na tela de login do mesmo jeito.
+            if (usuario is null && pedido.NaoAssistido && lancador.AlcancaTelaSegura && ambiente.SessaoConsole() is { } console)
+            {
+                usuario = new SessaoUsuario(console, TelaDeLogin);
+            }
+
             if (usuario is null)
             {
                 final = final with
                 {
                     Status = StatusSessaoAgente.Recusada,
-                    Mensagem = "Nenhum usuário está conectado à tela deste computador."
+                    Mensagem = pedido.NaoAssistido
+                        ? "Nenhum usuário está conectado à tela deste computador, e a tela de login só é alcançada com o agente instalado como serviço."
+                        : "Nenhum usuário está conectado à tela deste computador."
                 };
                 logger.LogWarning("Acesso remoto {SessaoId} de {Tecnico} recusado: ninguém na tela.", pedido.SessaoId, pedido.NomeTecnico);
                 return;
@@ -267,7 +284,7 @@ public sealed class AcessoRemoto(
             using var video = criarConexao(pedido);
             var entrada = new EntradaSessao(pedido.Controle, tempo);
             // Termina sozinho com a sessão (cancelamento ou pipe fechado).
-            _ = pedido.Controle ? RepassarEntradaAsync(helper, entrada, ct) : Task.CompletedTask;
+            _ = pedido.Controle ? RepassarEntradaAsync(helper, entrada, pedido, ct) : Task.CompletedTask;
             video.EntradaRecebida += texto => ReceberEntrada(entrada, texto, pedido.SessaoId);
             video.EntradaEncerrada += () => entrada.Fila.Writer.TryWrite(EventoEntrada.SoltarTudo());
             var conectada = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -385,6 +402,7 @@ public sealed class AcessoRemoto(
         public Channel<EventoEntrada> Fila { get; } = Channel.CreateBounded<EventoEntrada>(
             new BoundedChannelOptions(512) { SingleReader = true, FullMode = BoundedChannelFullMode.DropWrite });
         public int Descartadas;
+        public long? UltimoCtrlAltDel;
     }
 
     /// <summary>Canal de dados → fila. Sem controle (nunca pedido ou retirado pelo usuário), tudo é ignorado.</summary>
@@ -414,13 +432,21 @@ public sealed class AcessoRemoto(
     internal static bool EhSoltura(EventoEntrada e) =>
         e.Tipo == TipoEntrada.SoltarTudo || (e.Tipo is TipoEntrada.Tecla or TipoEntrada.Botao && !e.Pressionado);
 
-    private async Task RepassarEntradaAsync(CanalMensagens helper, EntradaSessao entrada, CancellationToken ct)
+    private async Task RepassarEntradaAsync(CanalMensagens helper, EntradaSessao entrada, SessaoRemotaAgente pedido, CancellationToken ct)
     {
         try
         {
             await foreach (var evento in entrada.Fila.Reader.ReadAllAsync(ct))
             {
-                if (entrada.Ativo || evento.Tipo == TipoEntrada.SoltarTudo)
+                if (evento.Tipo == TipoEntrada.CtrlAltDel)
+                {
+                    // Na ordem da fila (depois das teclas anteriores), mas no serviço: o helper não pode gerá-lo.
+                    if (entrada.Ativo)
+                    {
+                        EnviarCtrlAltDel(entrada, pedido);
+                    }
+                }
+                else if (entrada.Ativo || evento.Tipo == TipoEntrada.SoltarTudo)
                 {
                     await helper.EnviarAsync(TipoMensagem.Entrada, evento.Serializar(), ct);
                 }
@@ -430,6 +456,35 @@ public sealed class AcessoRemoto(
         {
             // Sessão terminando: o helper solta tudo ao sair.
         }
+    }
+
+    /// <summary>
+    /// Ctrl+Alt+Del pedido pelo técnico: só com a trava do acesso não assistido liberada nesta máquina (a mesma que
+    /// liga a política do Windows), no máximo um a cada <see cref="IntervaloCtrlAltDel"/>. Fica no log local.
+    /// </summary>
+    private void EnviarCtrlAltDel(EntradaSessao entrada, SessaoRemotaAgente pedido)
+    {
+        var agora = tempo.GetTimestamp();
+        if (entrada.UltimoCtrlAltDel is { } ultimo && tempo.GetElapsedTime(ultimo, agora) < IntervaloCtrlAltDel)
+        {
+            return;
+        }
+        entrada.UltimoCtrlAltDel = agora;
+
+        if (!travaNaoAssistido.Liberado())
+        {
+            logger.LogWarning("Acesso remoto {SessaoId}: Ctrl+Alt+Del de {Tecnico} recusado (trava do acesso não assistido bloqueada).",
+                pedido.SessaoId, pedido.NomeTecnico);
+            return;
+        }
+
+        if (ctrlAltDel.Enviar() is { } motivo)
+        {
+            logger.LogWarning("Acesso remoto {SessaoId}: Ctrl+Alt+Del de {Tecnico} não enviado: {Motivo}", pedido.SessaoId, pedido.NomeTecnico, motivo);
+            return;
+        }
+
+        logger.LogWarning("Acesso remoto {SessaoId}: {Tecnico} enviou Ctrl+Alt+Del.", pedido.SessaoId, pedido.NomeTecnico);
     }
 
     /// <summary>Horário do helper (100 ns) → avanço do relógio RTP de vídeo (90 kHz). Primeiro quadro: 1/30 s.</summary>

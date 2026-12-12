@@ -64,7 +64,7 @@ Os comandos rodam como **SYSTEM**:
 Cada comando fica no Event Log (Application, fonte "JP Help Desk Agent") e no log local, com id, shell e texto no
 início e status no fim. Regras e limitações: [ADR-014](../docs/remote-management/decisoes.md).
 
-## Acesso remoto (Fase 4, em andamento: assistido e não assistido prontos; área de trabalho segura na parte 4b)
+## Acesso remoto (Fase 4, em andamento: assistido, não assistido e área de trabalho segura prontos)
 
 O serviço roda na sessão 0, que não tem tela. Para ver e controlar a tela do usuário, o serviço inicia o próprio
 executável na sessão do usuário: `JpHelpDesk.Agent.exe sessao-helper <pipe>`. Esse processo captura a tela, codifica
@@ -85,7 +85,8 @@ Como funciona o acesso assistido:
      mensagem é conferida e limitada (250/s) e o helper as aplica com `SendInput` (teclas por scancode: vale o
      layout deste computador).
    - O botão **"Só ver"** da barra tira o controle na hora: tudo é solto, nada mais é aplicado, e o técnico é avisado.
-   - Janelas abertas como administrador e a tela do UAC/Ctrl+Alt+Del não recebem o controle (parte 4).
+   - Com o agente instalado (SYSTEM), o controle alcança janelas de administrador, o UAC e a tela do Ctrl+Alt+Del, e a
+     barra aparece também nelas. Em desenvolvimento (processo comum) não.
 5. O fim pode vir do técnico, da barra, do navegador fechado ou da queda da conexão. A barra some e tudo fica no
    Event Log, no log local e na auditoria do servidor.
 
@@ -99,6 +100,11 @@ as duas chaves, como o terminal:
 
 O agente confere a trava de novo em cada pedido: o servidor sozinho não consegue liberar. A barra aparece do mesmo
 jeito, dizendo "Acesso remoto NÃO ASSISTIDO (sem pedir licença)", com "Só ver" e "Encerrar".
+
+Com a trava liberada, e só com ela:
+- o técnico alcança a **tela de login** quando ninguém está conectado (agente instalado);
+- o botão **Ctrl+Alt+Del** funciona. O instalador e o comando ligam a política do Windows `SoftwareSASGeneration`
+  (serviços) junto com a trava e a desligam com ela e na desinstalação.
 
 Modelo de acesso (aceite do usuário ou trava local + permissão, barra sempre visível) e detalhes técnicos:
 [ADR-015 a ADR-018](../docs/remote-management/decisoes.md).

@@ -22,6 +22,12 @@ public interface ILancadorHelper
 {
     /// <summary>Abre <c>JpHelpDesk.Agent.exe sessao-helper &lt;pipe&gt;</c> na sessão do Windows indicada.</summary>
     IProcessoHelper Iniciar(int sessaoId, string pipe);
+
+    /// <summary>
+    /// O helper aberto alcança a área de trabalho segura (tela de login, bloqueio, UAC) e janelas de administrador:
+    /// só quando o serviço roda como SYSTEM.
+    /// </summary>
+    bool AlcancaTelaSegura => false;
 }
 
 /// <summary>
@@ -29,8 +35,9 @@ public interface ILancadorHelper
 /// <list type="bullet">
 /// <item><b>Como serviço (SYSTEM):</b> duplica o token do próprio serviço, troca a sessão do token para a do usuário
 /// (<c>SetTokenInformation(TokenSessionId)</c>, que exige o privilégio TCB que só o SYSTEM tem) e cria o processo na
-/// área de trabalho <c>winsta0\default</c> dessa sessão. O helper roda como SYSTEM — necessário para, na parte 4, ver
-/// a tela de login e o UAC — mas só fala com o serviço, pelo pipe.</item>
+/// área de trabalho <c>winsta0\default</c> dessa sessão. O helper roda como SYSTEM — necessário para ver e controlar
+/// a tela de login, o UAC e janelas de administrador (ADR-018, 4b) — mas só fala com o serviço, pelo pipe, e mostra a
+/// barra em toda área de trabalho que aparecer.</item>
 /// <item><b>Fora do serviço (desenvolvimento):</b> processo comum na sessão atual, mesmo usuário (o pipe só aceita o
 /// mesmo usuário).</item>
 /// </list>
@@ -38,6 +45,15 @@ public interface ILancadorHelper
 public sealed partial class LancadorHelperWindows(string executavel) : ILancadorHelper
 {
     public const string Comando = "sessao-helper";
+
+    public bool AlcancaTelaSegura
+    {
+        get
+        {
+            using var identidade = WindowsIdentity.GetCurrent();
+            return identidade.IsSystem;
+        }
+    }
 
     public IProcessoHelper Iniciar(int sessaoId, string pipe)
     {

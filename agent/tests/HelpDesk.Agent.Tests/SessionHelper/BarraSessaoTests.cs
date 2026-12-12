@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using HelpDesk.Agent.SessionHelper.Barra;
+using HelpDesk.Agent.SessionHelper.Captura;
 
 namespace HelpDesk.Agent.Tests.SessionHelper;
 
@@ -85,6 +86,53 @@ public partial class BarraSessaoTests
         Assert.Contains(barra.Texto, TextosDosFilhos(barra.Janela));
         Assert.NotEqual(0, FindWindowExW(barra.Janela, 0, "Button", "Encerrar"));
         Assert.NotEqual(0, FindWindowExW(barra.Janela, 0, "Button", "Só ver"));
+    }
+
+    // ---------- Área de trabalho (ADR-018, 4b) ----------
+
+    [Fact]
+    public void Barra_criada_numa_area_de_trabalho_aberta_aparece_la_e_muda_para_so_vendo_quando_outra_barra_tira_o_controle()
+    {
+        Assert.SkipWhen(Process.GetCurrentProcess().SessionId == 0, "Sessão 0 não tem área de trabalho visível.");
+        var area = AreaTrabalhoEntrada.Abrir(out var nome);
+        Assert.SkipWhen(area == 0, "Área de trabalho de entrada indisponível (tela bloqueada?).");
+        Assert.Equal("Default", nome);
+
+        var retiradas = 0;
+        using var barra = new BarraSessao(new OpcoesBarra("Ana Técnica"), () => { }, () => Interlocked.Increment(ref retiradas), area);
+        Assert.True(IsWindowVisible(barra.Janela));
+        Assert.Contains("Ana Técnica está CONTROLANDO esta tela", TextosDosFilhos(barra.Janela));
+
+        barra.MostrarSemControle();
+
+        var soVer = FindWindowExW(barra.Janela, 0, "Button", "Só ver");
+        var limite = DateTime.UtcNow.AddSeconds(5);
+        while (IsWindowVisible(soVer) && DateTime.UtcNow < limite)
+        {
+            Thread.Sleep(20);
+        }
+        Assert.False(IsWindowVisible(soVer));
+        Assert.Contains("Ana Técnica está vendo esta tela", TextosDosFilhos(barra.Janela));
+        Assert.Equal(0, retiradas); // só a barra clicada avisa o serviço
+    }
+
+    [Fact]
+    public void Area_de_trabalho_de_entrada_e_a_desta_sessao_e_seguir_nao_troca_quando_ja_esta_nela()
+    {
+        Assert.SkipWhen(Process.GetCurrentProcess().SessionId == 0, "Sessão 0 não tem área de trabalho visível.");
+        var nome = AreaTrabalhoEntrada.NomeAtual();
+        Assert.SkipWhen(nome is null, "Área de trabalho de entrada indisponível (tela bloqueada?).");
+
+        Assert.Equal("Default", nome);
+        Assert.Equal("Default", AreaTrabalhoEntrada.NomeDaThread());
+        Assert.False(AreaTrabalhoEntrada.Seguir());
+
+        // Uma thread nova começa na área de trabalho do processo e também não precisa trocar.
+        var trocou = true;
+        var thread = new Thread(() => trocou = AreaTrabalhoEntrada.Seguir());
+        thread.Start();
+        thread.Join();
+        Assert.False(trocou);
     }
 
     private static string TextosDosFilhos(nint janela)

@@ -3,7 +3,13 @@ using System.Runtime.InteropServices;
 namespace HelpDesk.Agent.SessionHelper.Barra;
 
 /// <summary>Barra visível na tela do usuário enquanto o acesso remoto estiver ativo.</summary>
-public interface IBarraSessao : IDisposable;
+public interface IBarraSessao : IDisposable
+{
+    /// <summary>O controle foi retirado em outra barra (outra área de trabalho): esta passa a dizer "está vendo".</summary>
+    void MostrarSemControle()
+    {
+    }
+}
 
 /// <summary>A barra não pôde ser criada: o helper não transmite sem ela.</summary>
 public sealed class BarraIndisponivelException(string mensagem) : Exception(mensagem);
@@ -37,6 +43,7 @@ public sealed partial class BarraSessao : IBarraSessao
     private readonly bool _naoAssistido;
     private readonly Action _aoEncerrar;
     private readonly Action? _aoRetirarControle;
+    private readonly nint _areaTrabalho;
     private readonly string _classe = PrefixoClasse + Guid.NewGuid().ToString("N");
     private readonly Thread _thread;
     private readonly ManualResetEventSlim _pronta = new();
@@ -56,16 +63,26 @@ public sealed partial class BarraSessao : IBarraSessao
     /// <param name="aoRetirarControle">
     /// Com valor, o técnico pode controlar: a barra diz "está controlando" e mostra "Só ver", que chama esta ação (uma vez).
     /// </param>
+    /// <param name="areaTrabalho">
+    /// Handle de outra área de trabalho onde criar a janela (ex.: Winlogon, aberta por <see cref="Captura.AreaTrabalhoEntrada.Abrir"/>);
+    /// 0 = a do processo.
+    /// </param>
     /// <exception cref="BarraIndisponivelException">Não foi possível criar a janela (ex.: sem área de trabalho).</exception>
-    public BarraSessao(OpcoesBarra opcoes, Action aoEncerrar, Action? aoRetirarControle = null)
+    public BarraSessao(OpcoesBarra opcoes, Action aoEncerrar, Action? aoRetirarControle = null, nint areaTrabalho = 0)
     {
+        _areaTrabalho = areaTrabalho;
         _nome = opcoes.NomeTecnico;
         _naoAssistido = opcoes.NaoAssistido;
         _aoEncerrar = aoEncerrar;
         _aoRetirarControle = aoRetirarControle;
         _procedimento = Procedimento;
         _thread = new Thread(Executar) { IsBackground = true, Name = "BarraSessao" };
-        _thread.SetApartmentState(ApartmentState.STA);
+        if (areaTrabalho == 0)
+        {
+            _thread.SetApartmentState(ApartmentState.STA);
+        }
+        // Em outra área de trabalho, a thread fica MTA: o STA inicializa o COM, que cria uma janela oculta na thread — e
+        // SetThreadDesktop recusa thread que já tem janela (erro 170). Os controles Win32 da barra não usam COM.
         _thread.Start();
         _pronta.Wait();
         if (_falha is not null)
@@ -90,6 +107,11 @@ public sealed partial class BarraSessao : IBarraSessao
     {
         try
         {
+            // A janela pertence à área de trabalho da thread que a cria: troca antes de criar qualquer janela.
+            if (_areaTrabalho != 0 && !Captura.AreaTrabalhoEntrada.Usar(_areaTrabalho))
+            {
+                throw Falha("SetThreadDesktop");
+            }
             Criar();
         }
         catch (Exception e)
@@ -194,6 +216,15 @@ public sealed partial class BarraSessao : IBarraSessao
                 }
                 return 0;
 
+            case WmSemControle:
+                if (_aoRetirarControle is not null)
+                {
+                    Interlocked.Exchange(ref _controleRetirado, 1);
+                    ShowWindow(_botaoSoVer, SwHide);
+                    SetWindowTextW(_rotulo, TextoPara(controlando: false));
+                }
+                return 0;
+
             case WmCommand when (wParam & 0xFFFF) == IdBotao:
                 if (Interlocked.Exchange(ref _encerrada, 1) == 0)
                 {
@@ -240,6 +271,14 @@ public sealed partial class BarraSessao : IBarraSessao
         {
             DeleteObject(_pincel);
             _pincel = 0;
+        }
+    }
+
+    public void MostrarSemControle()
+    {
+        if (_janela != 0)
+        {
+            PostMessageW(_janela, WmSemControle, 0, 0);
         }
     }
 
@@ -295,7 +334,8 @@ public sealed partial class BarraSessao : IBarraSessao
         WsBorder = 0x0080_0000, WsTabStop = 0x0001_0000;
     private const uint WsExTopmost = 0x8, WsExToolWindow = 0x80, WsExNoActivate = 0x0800_0000;
     private const uint SsLeft = 0x0, SsCenterImage = 0x200, SsEndEllipsis = 0x4000, BsPushButton = 0x0;
-    private const uint WmDestroy = 0x2, WmClose = 0x10, WmSetFont = 0x30, WmCommand = 0x111, WmTimer = 0x113, WmCtlColorStatic = 0x138;
+    private const uint WmDestroy = 0x2, WmClose = 0x10, WmSetFont = 0x30, WmCommand = 0x111, WmTimer = 0x113, WmCtlColorStatic = 0x138,
+        WmSemControle = 0x8001; // WM_APP + 1
     private const int SwHide = 0, SwShowNoActivate = 4, SmCxScreen = 0, IdcSeta = 32512;
     private const uint SwpNoSize = 0x1, SwpNoMove = 0x2, SwpNoActivate = 0x10;
     private static readonly nint HwndTopmost = -1;

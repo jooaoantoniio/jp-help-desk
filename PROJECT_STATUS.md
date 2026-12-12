@@ -18,7 +18,7 @@ Entrega em 5 partes, cada uma testada e com commit próprio:
 | 2 | Sinalização + WebRTC, visualização no navegador, **pedido de aceite e barra visível** (antecipados da parte 3 para nunca haver visualização sem aviso) | **Feita** — testes com WebRTC, pipe e helper reais; teste real no Edge com o agente nesta máquina |
 | 3 | Mouse, teclado e cursor: o técnico escolhe "Ver" ou "Ver e controlar" no pedido; a barra ganha "Só ver" | **Feita** — testes com `SendInput`, canal de dados, pipe e helper reais; teste real no Edge (cursor real, digitação numa janela de teste, "Só ver") |
 | 4a | Acesso não assistido: trava local `ACESSO_NAO_ASSISTIDO=1` + permissão por técnico (ADMIN concede; retirar encerra a sessão) | **Feita** — testes com o agente real; teste real no Edge (sem diálogo, barra "NÃO ASSISTIDO", retirada da permissão derrubando a sessão) |
-| 4b | Área de trabalho segura: tela de login, UAC, Ctrl+Alt+Del (política SAS só com a trava), janelas de administrador | Pendente — teste como SYSTEM autorizado |
+| 4b | Área de trabalho segura: tela de login, UAC, Ctrl+Alt+Del (política SAS só com a trava), janelas de administrador | **Feita, com pendência** — instalado como serviço: helper como SYSTEM, barra e digitação numa janela de administrador confirmados; UAC "Não" e Ctrl+Alt+Del ainda sem teste real |
 | 4c | Várias sessões (técnico escolhe), sessões RDP, Windows Server (Media Foundation exigido) | Pendente |
 | 5 | coturn, CI com relay, instalador, teste de aceite instalado | Pendente |
 
@@ -121,8 +121,8 @@ Teste de aceite com o agente **instalado como serviço** (script elevado, HTTPS 
 | Suíte | Total | Situação |
 |---|---|---|
 | Backend (`dotnet test --solution backend/JpHelpDesk.slnx`) | 164 (76 originais + 88 do Remote Management, 15 deles de contrato com o agente real) | todos passando, 5 execuções seguidas |
-| Agente (`dotnet test --solution agent/HelpDesk.Agent.slnx`) | 313 (inclui processos reais de PowerShell/CMD, captura de tela, codificação H.264, WebRTC entre dois pares, a janela da barra e `SendInput`, todos reais) | 312 passando, 1 ignorado localmente (ACL exige administrador; roda no CI). No CI, os testes de captura e H.264 são ignorados se o runner não tiver tela ou Media Foundation |
-| Frontend (`npx ng test --watch=false`) | 132 (58 originais + 21 da tela Dispositivos + 11 do inventário + 16 do terminal + 26 do acesso remoto) | todos passando |
+| Agente (`dotnet test --solution agent/HelpDesk.Agent.slnx`) | 344 (inclui processos reais de PowerShell/CMD, captura de tela, codificação H.264, WebRTC entre dois pares, a janela da barra e `SendInput`, todos reais) | 343 passando, 1 ignorado localmente (ACL exige administrador; roda no CI). No CI, os testes de captura e H.264 são ignorados se o runner não tiver tela ou Media Foundation |
+| Frontend (`npx ng test --watch=false`) | 133 (58 originais + 21 da tela Dispositivos + 11 do inventário + 16 do terminal + 27 do acesso remoto) | todos passando |
 
 Testes de mutação: desligar o uso único do desafio, a checagem de revogação, a remoção do token do disco
 ou a reconexão faz testes falharem. No frontend, liberar as ações de administrador para o técnico faz teste falhar.
@@ -191,8 +191,8 @@ o token em texto puro no log do MSI (entrega pela tabela Registry) — corrigido
 
 1. ~~Declarar a Fase 2 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-09.
 2. ~~Declarar a Fase 3 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-10 (commit 1ee3332).
-3. Fase 4 — Acesso remoto (WebRTC): partes 1, 2, 3 e 4a feitas; 4b (área de trabalho segura, com o teste como
-   SYSTEM nesta máquina) é a próxima, depois 4c (sessões e Windows Server).
+3. Fase 4 — Acesso remoto (WebRTC): partes 1, 2, 3, 4a e 4b feitas. Falta confirmar na 4b, com o
+   agente instalado, o "Não" no UAC e o Ctrl+Alt+Del; depois vem a 4c (sessões e Windows Server).
 
 ## Próximas fases (cada uma depende do aceite da anterior)
 

@@ -15,6 +15,10 @@ public enum TipoEntrada : byte
     Tecla = 4,
     /// <summary>Soltar tudo o que estiver pressionado (o técnico saiu da janela, perdeu o foco ou parou de controlar).</summary>
     SoltarTudo = 5,
+    /// <summary>
+    /// Ctrl+Alt+Del. <b>Só no serviço</b> (SendSAS, ADR-018): nunca vai ao helper, que o recusa como inválido.
+    /// </summary>
+    CtrlAltDel = 6,
 }
 
 /// <summary>Botões do mouse aceitos.</summary>
@@ -51,6 +55,8 @@ public readonly record struct EventoEntrada(TipoEntrada Tipo, byte Detalhe, bool
     public static EventoEntrada Tecla(ushort scancode, bool pressionada) => new(TipoEntrada.Tecla, 0, pressionada, scancode, 0);
 
     public static EventoEntrada SoltarTudo() => new(TipoEntrada.SoltarTudo, 0, false, 0, 0);
+
+    public static EventoEntrada CtrlAltDel() => new(TipoEntrada.CtrlAltDel, 0, false, 0, 0);
 
     /// <summary>Delta da roda (com sinal).</summary>
     public short Delta => unchecked((short)Valor);
