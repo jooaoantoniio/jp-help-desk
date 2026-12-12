@@ -57,6 +57,7 @@ flowchart LR
 | Device Inventory | `POST /api/agentes/inventario` (agente), `GET /api/dispositivos/{id}/inventario`, `POST …/inventario/solicitacoes` — `InventarioService` (Fase 2) |
 | Remote Commands | `POST/GET /api/dispositivos/{id}/comandos…`, `PUT /api/usuarios/{id}/terminal-remoto`, hub `ExecutarComando`/`CancelarComando` — `ComandoRemotoService`, `PermissaoTerminalService` (Fase 3) |
 | Remote Sessions, WebRTC Signaling | Hubs `/hubs/acesso-remoto` (técnico) e `/hubs/agentes` (agente), `GET /api/dispositivos/{id}/sessoes-remotas` — `SessaoRemotaService`, `PermissaoAcessoNaoAssistidoService` (Fase 4) |
+| Processos e serviços | `GET /api/dispositivos/{id}/processos`, `GET …/servicos`, `POST …/processos/{pid}/encerramento`, `POST …/servicos/{nome}/acoes`, `PUT /api/usuarios/{id}/gerenciamento-remoto` — `GerenciamentoRemotoService`, `PermissaoGerenciamentoService`, `PedidosAgente` (Fase 5a, ADR-020) |
 | TURN (relay WebRTC) | coturn 4.19.2 no `docker-compose.yml` (perfil `turn`), credenciais de 10 min emitidas pela API — `ServidoresIce` (ADR-019) |
 
 ### Banco de dados (mesmo banco, 4 tabelas novas)
@@ -188,6 +189,8 @@ Colunas novas: `Usuarios.TerminalRemoto` (permissão, concedida pelo ADMIN) e `D
 (espelho da trava local informada pelo agente). Migration: `20261210104926_RemoteManagementFase3Terminal` (ADR-014).
 Na Fase 4 (parte 4a), o mesmo par para o acesso não assistido: `Usuarios.AcessoNaoAssistido` e
 `Dispositivos.AcessoNaoAssistidoHabilitado` (migration `RemoteManagementFase4NaoAssistido`, ADR-018).
+Na Fase 5 (parte 5a), o par do gerenciamento de processos e serviços: `Usuarios.GerenciamentoRemoto` e
+`Dispositivos.GerenciamentoRemotoHabilitado` (migration `RemoteManagementFase5Gerenciamento`, ADR-020).
 
 ### Acesso remoto (Fase 4: mais 1 tabela)
 
@@ -401,6 +404,7 @@ seguinte responde 403. Tudo vai para a auditoria.
 | `HelpDesk.Agent.Diagnostics` | Execução do terminal remoto: processo PowerShell/CMD num Job Object (`KILL_ON_JOB_CLOSE`), saída decodificada pela code page OEM. A orquestração (trava local, limites, lotes) fica em `TerminalRemoto`, no Communication | 3 |
 | `HelpDesk.Agent.SessionHelper` | Processo na sessão do usuário, iniciado como `JpHelpDesk.Agent.exe sessao-helper <pipe>` (mesmo binário): captura DXGI com o cursor desenhado (GDI em sessão RDP), seguindo a área de trabalho de entrada (tela de login, UAC), H.264 pelo Media Foundation (obrigatório; sem ele, a mensagem diz como instalar), Named Pipe protegido (ACL do usuário, instância única, PID conferido) e, com controle, `SendInput` por scancode (ADR-017). Não acessa a rede (ADR-015) | 4 |
 | `HelpDesk.Agent.RemoteAccess` | No serviço: lista das sessões (`WTSEnumerateSessions`) e escolha da sessão, pedido de aceite (`WTSSendMessage`), início do helper na sessão escolhida, Ctrl+Alt+Del (`SendSAS`, só no console), conexão WebRTC (SIPSorcery) com o navegador e repasse dos quadros H.264 do helper. O helper ganha a barra visível (Win32) na parte 2 (ADR-016); com controle, o canal de dados "entrada" é aberto pelo agente e cada mensagem é conferida e limitada antes de ir ao helper (ADR-017) | 4 |
+| `HelpDesk.Agent.Management` | Processos (`WTSEnumerateProcessesExW`, CPU por duas leituras) e serviços (`ServiceController`): listar, encerrar processo conferindo nome e início, iniciar/parar/reiniciar serviço, com proteções para processos essenciais e para o próprio agente. A orquestração (trava local, um por vez, validação) fica em `GerenciamentoRemoto`, no Communication | 5 |
 
 Os projetos das fases futuras só serão criados quando houver funcionalidade real para eles
 (regra "não criar funcionalidades simuladas").

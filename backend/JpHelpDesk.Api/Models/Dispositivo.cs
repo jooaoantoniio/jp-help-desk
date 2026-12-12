@@ -54,6 +54,12 @@ public class Dispositivo
     /// </summary>
     public bool AcessoNaoAssistidoHabilitado { get; set; }
 
+    /// <summary>
+    /// Ações em processos e serviços liberadas na própria máquina (instalador GERENCIAMENTO_REMOTO=1), informado pelo
+    /// agente a cada conexão (ADR-020). Só leitura para o servidor; o agente confere a trava de novo em cada pedido.
+    /// </summary>
+    public bool GerenciamentoRemotoHabilitado { get; set; }
+
     public int? TokenRegistroId { get; set; }
     public TokenRegistroAgente? TokenRegistro { get; set; }
 }

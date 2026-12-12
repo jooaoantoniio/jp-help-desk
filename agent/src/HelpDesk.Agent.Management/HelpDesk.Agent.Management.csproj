@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Processos e serviços (Fase 5, parte 5a — ADR-020): lista de processos pelo WTS (nome, sessão, conta, tempo de
+    CPU), lista e controle de serviços pelo Service Control Manager. Exclusivo de Windows.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HelpDesk.Agent.Core\HelpDesk.Agent.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HelpDesk.Agent.Tests" />
+  </ItemGroup>
+
+</Project>

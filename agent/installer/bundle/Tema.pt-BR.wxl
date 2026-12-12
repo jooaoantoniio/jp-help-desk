@@ -13,11 +13,12 @@
   <String Id="InstallTokenLabel" Value="&amp;Token de instalação:" />
   <String Id="InstallDica" Value="Na atualização de um agente já registrado, deixe os dois campos em branco." />
   <String Id="InstallAcessoNaoAssistido" Value="Liberar o acesso &amp;não assistido: técnicos autorizados poderão ver e controlar sem pedir licença (a barra com o nome aparece sempre). Desmarcado, mantém como está." />
+  <String Id="InstallGerenciamentoRemoto" Value="Liberar o &amp;gerenciamento de processos e serviços: técnicos autorizados poderão encerrar programas e iniciar/parar serviços. Desmarcado, mantém como está." />
   <String Id="InstallTerminalRemoto" Value="Liberar o &amp;terminal remoto: técnicos autorizados poderão executar comandos (PowerShell/CMD) neste computador. Desmarcado, mantém como está." />
   <String Id="ConfirmCancelMessage" Value="Deseja mesmo cancelar?" />
   <String Id="ExecuteUpgradeRelatedBundleMessage" Value="Versão anterior" />
   <String Id="HelpHeader" Value="Ajuda da instalação" />
-  <String Id="HelpText" Value="JpHelpDeskAgentSetup.exe [/quiet | /passive] [/uninstall] [/log arquivo.txt]&#xA;   SERVIDOR_URL=https://helpdesk.empresa.com TOKEN_REGISTRO=jpa_... [TERMINAL_REMOTO=1] [ACESSO_NAO_ASSISTIDO=1]&#xA;&#xA;TERMINAL_REMOTO=1 - libera o terminal remoto (sem ele, fica como está; numa instalação nova, bloqueado).&#xA;ACESSO_NAO_ASSISTIDO=1 - libera o acesso remoto sem pedir licença (mesma regra).&#xA;/quiet - sem interface (implantação em massa, Server Core).&#xA;/passive - só barra de progresso.&#xA;/uninstall - remove o agente, a chave do computador e os dados locais.&#xA;/log - grava o log no arquivo informado (por padrão, em %TEMP%)." />
+  <String Id="HelpText" Value="JpHelpDeskAgentSetup.exe [/quiet | /passive] [/uninstall] [/log arquivo.txt]&#xA;   SERVIDOR_URL=https://helpdesk.empresa.com TOKEN_REGISTRO=jpa_... [TERMINAL_REMOTO=1] [ACESSO_NAO_ASSISTIDO=1] [GERENCIAMENTO_REMOTO=1]&#xA;&#xA;TERMINAL_REMOTO=1 - libera o terminal remoto (sem ele, fica como está; numa instalação nova, bloqueado).&#xA;ACESSO_NAO_ASSISTIDO=1 - libera o acesso remoto sem pedir licença (mesma regra).&#xA;GERENCIAMENTO_REMOTO=1 - libera encerrar processos e mexer em serviços (mesma regra).&#xA;/quiet - sem interface (implantação em massa, Server Core).&#xA;/passive - só barra de progresso.&#xA;/uninstall - remove o agente, a chave do computador e os dados locais.&#xA;/log - grava o log no arquivo informado (por padrão, em %TEMP%)." />
   <String Id="HelpCloseButton" Value="&amp;Fechar" />
   <String Id="InstallInstallButton" Value="&amp;Instalar" />
   <String Id="InstallCancelButton" Value="&amp;Cancelar" />

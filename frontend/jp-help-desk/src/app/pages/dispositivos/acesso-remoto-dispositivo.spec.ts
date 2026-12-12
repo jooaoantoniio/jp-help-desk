@@ -31,6 +31,7 @@ describe('AcessoRemotoDispositivo', () => {
     impressaoDigitalChave: 'AB'.repeat(32),
     terminalRemotoHabilitado: false,
     acessoNaoAssistidoHabilitado: false,
+    gerenciamentoRemotoHabilitado: false,
     sessoesWindows: [],
   };
 

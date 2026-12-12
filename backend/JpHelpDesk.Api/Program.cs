@@ -77,6 +77,9 @@ builder.Services.AddScoped<IComandoRepository, ComandoRepository>();
 builder.Services.AddScoped<IPermissaoTerminalService, PermissaoTerminalService>();
 builder.Services.AddScoped<IPermissaoAcessoNaoAssistidoService, PermissaoAcessoNaoAssistidoService>();
 builder.Services.AddScoped<IComandoRemotoService, ComandoRemotoService>();
+builder.Services.AddScoped<IPermissaoGerenciamentoService, PermissaoGerenciamentoService>();
+builder.Services.AddScoped<IGerenciamentoRemotoService, GerenciamentoRemotoService>();
+builder.Services.AddSingleton<PedidosAgente>();
 builder.Services.Configure<AcessoRemotoOptions>(builder.Configuration.GetSection(AcessoRemotoOptions.Secao));
 builder.Services.AddSingleton<ServidoresIce>();
 builder.Services.AddScoped<ISessaoRemotaRepository, SessaoRemotaRepository>();
@@ -90,7 +93,10 @@ builder.Services.AddSignalR(options =>
         options.MaximumReceiveMessageSize = 64 * 1024;
         options.EnableDetailedErrors = false;
     })
-    .AddJsonProtocol(options => options.PayloadSerializerOptions.Converters.Add(enumConverter));
+    .AddJsonProtocol(options => options.PayloadSerializerOptions.Converters.Add(enumConverter))
+    // Só o canal dos agentes (autenticados e revogáveis) aceita mensagens maiores: a lista de processos de um servidor
+    // passa de 64 KB (ADR-020). O hub dos técnicos continua com 64 KB.
+    .AddHubOptions<AgentesHub>(options => options.MaximumReceiveMessageSize = 512 * 1024);
 
 // Seed de dados de desenvolvimento.
 builder.Services.Configure<SeedOptions>(builder.Configuration.GetSection(SeedOptions.Secao));

@@ -196,6 +196,32 @@ export class Usuarios {
       .subscribe(this.aposAlterarTerminal(usuario, `Acesso não assistido permitido para "${usuario.nome}".`));
   }
 
+  /** Revoga direto; conceder pede confirmação, porque libera encerrar processos e parar serviços. */
+  protected alternarGerenciamento(usuario: Usuario): void {
+    if (usuario.gerenciamentoRemoto) {
+      this.usuarioService
+        .alterarGerenciamentoRemoto(usuario.id, false)
+        .subscribe(this.aposAlterarTerminal(usuario, `Gerenciamento remoto revogado de "${usuario.nome}".`));
+      return;
+    }
+
+    const dados: ConfirmacaoDialogDados = {
+      titulo: 'Permitir gerenciamento remoto',
+      mensagem: `${usuario.nome} poderá encerrar processos e iniciar, parar ou reiniciar serviços do Windows nos computadores em que o gerenciamento foi liberado na instalação do agente. Cada ação pede um motivo e fica registrada na auditoria.`,
+      confirmar: 'Permitir',
+      destrutiva: true,
+    };
+
+    this.dialog
+      .open(ConfirmacaoDialog, { data: dados, width: '440px', maxWidth: '95vw' })
+      .afterClosed()
+      .pipe(
+        filter(Boolean),
+        switchMap(() => this.usuarioService.alterarGerenciamentoRemoto(usuario.id, true)),
+      )
+      .subscribe(this.aposAlterarTerminal(usuario, `Gerenciamento remoto permitido para "${usuario.nome}".`));
+  }
+
   private aposAlterarTerminal(usuario: Usuario, mensagem: string) {
     const observador = this.aposAlterar(mensagem);
     return {

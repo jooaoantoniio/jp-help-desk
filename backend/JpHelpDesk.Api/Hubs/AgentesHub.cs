@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using JpHelpDesk.Api.DTOs.AcessoRemoto;
 using JpHelpDesk.Api.DTOs.Agentes;
+using JpHelpDesk.Api.DTOs.Gerenciamento;
 using JpHelpDesk.Api.Infrastructure.Authentication;
 using JpHelpDesk.Api.Models;
 using JpHelpDesk.Api.Repositories;
@@ -20,6 +21,8 @@ public class AgentesHub(
     ConexoesAgentes conexoes,
     IComandoRemotoService comandos,
     ISessaoRemotaService sessoes,
+    IGerenciamentoRemotoService gerenciamento,
+    PedidosAgente pedidos,
     TimeProvider timeProvider,
     ILogger<AgentesHub> logger) : Hub
 {
@@ -52,6 +55,7 @@ public class AgentesHub(
         // O agente encerra o comando em andamento quando perde o canal; aqui o registro acompanha.
         await comandos.InterromperDaConexaoAsync(Context.ConnectionId, CancellationToken.None);
         await sessoes.InterromperDaConexaoAsync(Context.ConnectionId, CancellationToken.None);
+        pedidos.FalharDaConexao(Context.ConnectionId);
         logger.LogInformation("Agente {DispositivoId} desconectado ({ConexaoId}): {Motivo}",
             id, Context.ConnectionId, exception?.Message ?? "encerramento normal");
         await base.OnDisconnectedAsync(exception);
@@ -158,6 +162,29 @@ public class AgentesHub(
     {
         Validar(sinal);
         await sessoes.EnviarSinalDoAgenteAsync(DispositivoId(), sinal, Context.ConnectionAborted);
+    }
+
+    // ---------- Processos e serviços (Fase 5) ----------
+
+    /// <summary>Resposta ao pedido "ListarProcessos" (aceita só do dispositivo que recebeu o pedido).</summary>
+    public void ResponderProcessos(ListaProcessosAgente lista)
+    {
+        Validar(lista);
+        gerenciamento.ReceberProcessos(DispositivoId(), lista);
+    }
+
+    /// <summary>Resposta ao pedido "ListarServicos".</summary>
+    public void ResponderServicos(ListaServicosAgente lista)
+    {
+        Validar(lista);
+        gerenciamento.ReceberServicos(DispositivoId(), lista);
+    }
+
+    /// <summary>Resultado de "ExecutarAcaoGerenciamento" (encerrar processo, iniciar/parar/reiniciar serviço).</summary>
+    public void ResponderAcaoGerenciamento(ResultadoAcaoAgente resultado)
+    {
+        Validar(resultado);
+        gerenciamento.ReceberResultado(DispositivoId(), resultado);
     }
 
     private async Task GarantirAtivoAsync(Guid id)

@@ -13,6 +13,8 @@ export interface Usuario {
   terminalRemoto: boolean;
   /** Pode ver e controlar sem a pergunta ao usuário, nos computadores com a trava local liberada (ADR-018). */
   acessoNaoAssistido: boolean;
+  /** Pode encerrar processos e iniciar/parar/reiniciar serviços nos computadores com a trava local liberada (ADR-020). */
+  gerenciamentoRemoto: boolean;
 }
 
 export interface UsuarioCreateRequest {

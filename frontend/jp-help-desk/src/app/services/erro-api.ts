@@ -13,6 +13,12 @@ export function mensagemErro(erro: unknown, padrao = MENSAGEM_PADRAO): string {
     return padrao;
   }
 
+  // 504 com ProblemDetails vem da própria API: um computador não respondeu a tempo (o servidor está de pé).
+  const detalhe504 = erro.status === 504 ? (erro.error as ProblemDetails | null)?.detail : undefined;
+  if (detalhe504) {
+    return detalhe504;
+  }
+
   // 0 = sem resposta (rede/CORS); 502/503/504 = servidor ou proxy indisponível.
   if (erro.status === 0 || [502, 503, 504].includes(erro.status)) {
     return 'Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.';

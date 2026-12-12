@@ -3,7 +3,8 @@ using HelpDesk.Agent.Core.Configuracao;
 namespace HelpDesk.Agent.Service.Instalacao;
 
 /// <summary>
-/// <c>JpHelpDesk.Agent.exe configurar --servidor &lt;url&gt; --token &lt;token&gt; [--terminal-remoto 1|0] [--acesso-nao-assistido 1|0]</c>: chamado pelo MSI
+/// <c>JpHelpDesk.Agent.exe configurar --servidor &lt;url&gt; --token &lt;token&gt; [--terminal-remoto 1|0] [--acesso-nao-assistido 1|0]
+/// [--gerenciamento-remoto 1|0]</c>: chamado pelo MSI
 /// (custom action WixSilentExec, como SYSTEM, sem registrar a linha de comando no log).
 /// </summary>
 /// <remarks>
@@ -46,7 +47,7 @@ public static class ComandoConfigurar
     public static DadosInstalador Interpretar(IReadOnlyList<string> args)
     {
         string? servidor = null, token = null;
-        bool? terminal = null, naoAssistido = null;
+        bool? terminal = null, naoAssistido = null, gerenciamento = null;
         for (var i = 1; i < args.Count; i += 2)
         {
             if (i + 1 >= args.Count)
@@ -60,14 +61,15 @@ public static class ComandoConfigurar
                 case "--token": token = args[i + 1]; break;
                 case "--terminal-remoto": terminal = InterpretarTerminal(args[i + 1]); break;
                 case "--acesso-nao-assistido": naoAssistido = InterpretarAcessoNaoAssistido(args[i + 1]); break;
+                case "--gerenciamento-remoto": gerenciamento = InterpretarGerenciamentoRemoto(args[i + 1]); break;
                 // Só ecoa nomes de opção: um valor fora de posição poderia ser o token.
                 default: throw new ConfiguracaoInvalidaException(args[i].StartsWith("--", StringComparison.Ordinal)
                     ? $"Argumento desconhecido: {args[i]}."
-                    : "Argumentos inválidos. Uso: configurar --servidor <url> --token <token> [--terminal-remoto 1|0] [--acesso-nao-assistido 1|0].");
+                    : "Argumentos inválidos. Uso: configurar --servidor <url> --token <token> [--terminal-remoto 1|0] [--acesso-nao-assistido 1|0] [--gerenciamento-remoto 1|0].");
             }
         }
 
-        return new DadosInstalador(servidor, token, terminal, naoAssistido);
+        return new DadosInstalador(servidor, token, terminal, naoAssistido, gerenciamento);
     }
 
     /// <summary>
@@ -80,6 +82,10 @@ public static class ComandoConfigurar
     /// <summary>Valor de ACESSO_NAO_ASSISTIDO, com as mesmas regras de TERMINAL_REMOTO.</summary>
     /// <exception cref="ConfiguracaoInvalidaException">Valor desconhecido.</exception>
     public static bool? InterpretarAcessoNaoAssistido(string valor) => InterpretarTrava(valor, "ACESSO_NAO_ASSISTIDO");
+
+    /// <summary>Valor de GERENCIAMENTO_REMOTO, com as mesmas regras de TERMINAL_REMOTO.</summary>
+    /// <exception cref="ConfiguracaoInvalidaException">Valor desconhecido.</exception>
+    public static bool? InterpretarGerenciamentoRemoto(string valor) => InterpretarTrava(valor, "GERENCIAMENTO_REMOTO");
 
     private static bool? InterpretarTrava(string valor, string propriedade) => valor.Trim().ToLowerInvariant() switch
     {

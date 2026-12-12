@@ -20,7 +20,8 @@ namespace JpHelpDesk.Api.Controllers;
 public class UsuariosController(
     IUsuarioService usuarioService,
     IPermissaoTerminalService permissaoTerminal,
-    IPermissaoAcessoNaoAssistidoService permissaoNaoAssistido) : ControllerBase
+    IPermissaoAcessoNaoAssistidoService permissaoNaoAssistido,
+    IPermissaoGerenciamentoService permissaoGerenciamento) : ControllerBase
 {
     /// <summary>
     /// Lista os usuários com paginação e filtros.
@@ -154,6 +155,29 @@ public class UsuariosController(
         CancellationToken cancellationToken)
     {
         return Ok(await permissaoNaoAssistido.AlterarAsync(
+            id, request.Permitido!.Value, HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken));
+    }
+
+    /// <summary>
+    /// Concede ou retira a permissão "Gerenciamento remoto" (encerrar processos e iniciar, parar ou reiniciar serviços,
+    /// só em computadores com a trava local liberada) de um ADMIN ou TECNICO. Auditado.
+    /// </summary>
+    /// <param name="id">ID do usuário.</param>
+    /// <param name="request">Se a permissão fica ligada.</param>
+    /// <param name="cancellationToken">Token de cancelamento da requisição.</param>
+    /// <response code="200">Usuário com a permissão atualizada.</response>
+    /// <response code="400">Perfil USUARIO não pode receber a permissão.</response>
+    /// <response code="404">Usuário não encontrado.</response>
+    [HttpPut("{id:int}/gerenciamento-remoto")]
+    [ProducesResponseType<UsuarioResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<UsuarioResponse>> AlterarGerenciamentoRemoto(
+        int id,
+        PermissaoGerenciamentoRequest request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await permissaoGerenciamento.AlterarAsync(
             id, request.Permitido!.Value, HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken));
     }
 

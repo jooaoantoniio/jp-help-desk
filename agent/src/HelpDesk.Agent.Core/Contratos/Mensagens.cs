@@ -13,7 +13,8 @@ public record IdentificacaoAgente(
     string VersaoAgente,
     bool TerminalRemoto = false,
     bool AcessoNaoAssistido = false,
-    IReadOnlyList<SessaoWindowsAgente>? Sessoes = null);
+    IReadOnlyList<SessaoWindowsAgente>? Sessoes = null,
+    bool GerenciamentoRemoto = false);
 
 public record RegistroAgenteRequest(
     string TokenRegistro,

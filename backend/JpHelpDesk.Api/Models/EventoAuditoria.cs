@@ -45,4 +45,13 @@ public static class AcoesAuditoria
     public const string SessaoRemotaIniciadaSemAceite = "SESSAO_REMOTA_INICIADA_SEM_ACEITE";
     public const string PermissaoAcessoNaoAssistidoConcedida = "PERMISSAO_ACESSO_NAO_ASSISTIDO_CONCEDIDA";
     public const string PermissaoAcessoNaoAssistidoRevogada = "PERMISSAO_ACESSO_NAO_ASSISTIDO_REVOGADA";
+    public const string PermissaoGerenciamentoConcedida = "PERMISSAO_GERENCIAMENTO_CONCEDIDA";
+    public const string PermissaoGerenciamentoRevogada = "PERMISSAO_GERENCIAMENTO_REVOGADA";
+    public const string GerenciamentoNegado = "GERENCIAMENTO_NEGADO";
+    public const string ProcessoEncerrado = "PROCESSO_ENCERRADO";
+    public const string ServicoIniciado = "SERVICO_INICIADO";
+    public const string ServicoParado = "SERVICO_PARADO";
+    public const string ServicoReiniciado = "SERVICO_REINICIADO";
+    public const string AcaoGerenciamentoFalhou = "ACAO_GERENCIAMENTO_FALHOU";
 }
+

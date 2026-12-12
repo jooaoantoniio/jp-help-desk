@@ -25,6 +25,8 @@ export interface Dispositivo {
   acessoNaoAssistidoHabilitado: boolean;
   /** Sessões do Windows com tela informadas pelo agente conectado (vazio se offline ou agente antigo). */
   sessoesWindows: SessaoWindows[];
+  /** Trava local de processos e serviços liberada no computador (instalador GERENCIAMENTO_REMOTO=1). */
+  gerenciamentoRemotoHabilitado: boolean;
 }
 
 /** Sessão do Windows (console ou Área de Trabalho Remota) que o técnico pode escolher no acesso remoto. */
@@ -109,6 +111,14 @@ export const ACAO_AUDITORIA_LABEL: Record<string, string> = {
   COMANDO_NEGADO: 'Comando negado (sem permissão)',
   PERMISSAO_TERMINAL_CONCEDIDA: 'Permissão de terminal concedida',
   PERMISSAO_TERMINAL_REVOGADA: 'Permissão de terminal retirada',
+  PERMISSAO_GERENCIAMENTO_CONCEDIDA: 'Permissão de gerenciamento concedida',
+  PERMISSAO_GERENCIAMENTO_REVOGADA: 'Permissão de gerenciamento retirada',
+  GERENCIAMENTO_NEGADO: 'Ação em processo/serviço negada (sem permissão)',
+  PROCESSO_ENCERRADO: 'Processo encerrado',
+  SERVICO_INICIADO: 'Serviço iniciado',
+  SERVICO_PARADO: 'Serviço parado',
+  SERVICO_REINICIADO: 'Serviço reiniciado',
+  ACAO_GERENCIAMENTO_FALHOU: 'Ação em processo/serviço não realizada',
 };
 
 /** Situação do token para exibição. */

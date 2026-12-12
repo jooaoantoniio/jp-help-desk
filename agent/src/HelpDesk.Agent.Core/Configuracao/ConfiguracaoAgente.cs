@@ -17,7 +17,17 @@ namespace HelpDesk.Agent.Core.Configuracao;
 /// (sem a pergunta "Permitir/Negar"; a barra aparece do mesmo jeito). Gravado pelo instalador
 /// (ACESSO_NAO_ASSISTIDO=1) ou por "JpHelpDesk.Agent.exe acesso-nao-assistido habilitar"; o servidor não liga.
 /// </param>
-public record ConfiguracaoAgente(string ServidorUrl, string? TokenRegistro, bool TerminalRemoto = false, bool AcessoNaoAssistido = false);
+/// <param name="GerenciamentoRemoto">
+/// Trava local das ações em processos e serviços (ADR-020): só com true o agente encerra processos e inicia, para ou
+/// reinicia serviços. Gravado pelo instalador (GERENCIAMENTO_REMOTO=1) ou por
+/// "JpHelpDesk.Agent.exe gerenciamento-remoto habilitar"; o servidor não liga. Ver as listas não depende dela.
+/// </param>
+public record ConfiguracaoAgente(
+    string ServidorUrl,
+    string? TokenRegistro,
+    bool TerminalRemoto = false,
+    bool AcessoNaoAssistido = false,
+    bool GerenciamentoRemoto = false);
 
 /// <summary>Opções de execução (appsettings.json do serviço). Os padrões valem para produção.</summary>
 public class OpcoesAgente

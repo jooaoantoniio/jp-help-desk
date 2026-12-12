@@ -83,6 +83,12 @@
                   Acesso não assistido
                 </span>
               }
+              @if (u.gerenciamentoRemoto) {
+                <span class="badge terminal-permitido">
+                  <mat-icon aria-hidden="true">settings_applications</mat-icon>
+                  Gerenciamento remoto
+                </span>
+              }
               @if (ehMobile()) {
                 <span class="badges">
                   <app-perfil-badge [perfil]="u.perfil" />
@@ -132,7 +138,14 @@
                     [attr.aria-pressed]="u.acessoNaoAssistido">
                     <mat-icon>{{ u.acessoNaoAssistido ? 'screen_share' : 'stop_screen_share' }}</mat-icon>
                   </button>
+                  <button mat-icon-button type="button" (click)="alternarGerenciamento(u)"
+                    [matTooltip]="u.gerenciamentoRemoto ? 'Revogar gerenciamento remoto' : 'Permitir gerenciamento remoto'"
+                    [attr.aria-label]="(u.gerenciamentoRemoto ? 'Revogar gerenciamento remoto de ' : 'Permitir gerenciamento remoto para ') + u.nome"
+                    [attr.aria-pressed]="u.gerenciamentoRemoto">
+                    <mat-icon>{{ u.gerenciamentoRemoto ? 'settings_applications' : 'block' }}</mat-icon>
+                  </button>
                 } @else {
+                  <span class="acao-vazia" aria-hidden="true"></span>
                   <span class="acao-vazia" aria-hidden="true"></span>
                   <span class="acao-vazia" aria-hidden="true"></span>
                 }

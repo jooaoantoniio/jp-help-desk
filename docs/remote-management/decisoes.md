@@ -842,3 +842,47 @@ duplicação do HelpDesk.
 - **5e:** auditoria (tela com filtros cobrindo os novos eventos) e teste de aceite com o agente instalado.
 
 Os detalhes de cada parte entram neste ADR quando ela for feita.
+
+### Parte 5a — Processos e serviços (2026-12-12)
+
+**Como funciona:**
+- **Pedido e resposta por ID.** O servidor manda `ListarProcessos`, `ListarServicos` ou `ExecutarAcaoGerenciamento`
+  com um `PedidoId`; o agente trabalha em segundo plano e responde por um método do hub (`ResponderProcessos`,
+  `ResponderServicos`, `ResponderAcaoGerenciamento`). Não usamos "client results" do SignalR porque um handler
+  longo no cliente .NET (reiniciar um serviço pode levar até 60 s) prenderia o laço de recepção da conexão.
+- **`PedidosAgente` (singleton no servidor):** aceita a resposta só do mesmo dispositivo e do mesmo tipo de pedido;
+  no máximo 4 pedidos pendentes por dispositivo; sem resposta → 504 (listas esperam 20 s, ações 75 s); se o agente
+  desconecta, os pedidos dele falham na hora com 409 "O computador desconectou antes de responder.".
+- **Tamanho de mensagem:** 512 KB só no hub dos agentes (`AddHubOptions<AgentesHub>`); o hub dos técnicos segue com
+  64 KB. Limites: 2000 processos, 1000 serviços, nomes até 256 caracteres; o servidor valida tudo de novo.
+- **Lista de processos:** `WTSEnumerateProcessesExW` (nome, sessão, usuário pelo SID, tempos de CPU lidos duas vezes
+  com ~1 s de intervalo) + memória e início pelo `System.Diagnostics.Process`. O PID 0 (processo ocioso) fica de
+  fora: a "CPU" dele é o tempo livre e aparecia no topo da lista (achado do E2E).
+- **Encerrar processo** confere nome **e** horário de início (±1 s), para não matar outro processo que reaproveitou o
+  PID. Recusados sempre: PID ≤ 4; processos essenciais do Windows (`csrss`, `lsass`, `winlogon`, `services`,
+  `smss`, `wininit`...); processos marcados como críticos (`IsProcessCritical`; se a consulta falha, conta como
+  crítico); o próprio agente.
+- **Serviços** (`ServiceController`): iniciar, parar (os dependentes param junto e são listados na mensagem) e
+  reiniciar, com 30 s de espera em cada etapa. Recusados: o serviço do próprio agente, iniciar um serviço desabilitado,
+  parar um serviço que não aceita parada.
+- **Autorização da ação:** permissão "Gerenciamento remoto" da pessoa (negação auditada) → motivo obrigatório →
+  dispositivo ativo → trava `GERENCIAMENTO_REMOTO=1` informada pelo agente → online. O agente confere a trava de novo
+  em cada ação e registra cada uma no Event Log. Uma ação por vez no agente; limite de taxa `PoliticaLimiteComandos`.
+- **Auditoria:** `PROCESSO_ENCERRADO`, `SERVICO_INICIADO/PARADO/REINICIADO`, `ACAO_GERENCIAMENTO_FALHOU`,
+  `GERENCIAMENTO_NEGADO`, `PERMISSAO_GERENCIAMENTO_CONCEDIDA/REVOGADA`. O resultado é gravado mesmo se o técnico
+  fechar a página (sem cancelamento).
+- **Tela:** aba "Processos e serviços" no detalhe do dispositivo, com filtro, ordenação, confirmação com motivo e
+  aviso de "só leitura" quando falta a permissão ou a trava.
+
+**Testes:** agente 393 (3 pulados), incluindo testes reais no Windows (listar, encerrar um `ping.exe` iniciado pelo
+próprio teste, recusar nome/início errados e processos essenciais, listar serviços); backend 193 (19 de
+`GerenciamentoTests` e 2 com o agente real); frontend 152. Mutação: 8 mutantes no agente e 5 no backend, todos
+mortos. E2E no navegador com o agente de desenvolvimento: mais de 330 processos reais, `csrss` recusado, o `ping.exe`
+do script encerrado e auditado.
+
+**Achados do E2E corrigidos:** PID 0 no topo da lista; o 504 mostrava "Não foi possível conectar ao servidor" (agora
+mostra o detalhe do ProblemDetails); botões de serviço cortados (viraram ícones com dica); o resultado de uma ação
+continuava visível ao trocar de lista.
+
+**Limitação:** iniciar e parar um serviço de verdade exige o agente como SYSTEM; isso entra no teste de aceite
+instalado (5e), com um serviço inofensivo escolhido junto com o responsável.

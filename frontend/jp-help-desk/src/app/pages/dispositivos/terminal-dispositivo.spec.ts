@@ -21,6 +21,7 @@ describe('TerminalDispositivo', () => {
     atualizadoEm: null,
     terminalRemoto: true,
     acessoNaoAssistido: false,
+    gerenciamentoRemoto: false,
   };
 
   const dispositivo: Dispositivo = {
@@ -41,6 +42,7 @@ describe('TerminalDispositivo', () => {
     impressaoDigitalChave: 'AB'.repeat(32),
     terminalRemotoHabilitado: true,
     acessoNaoAssistidoHabilitado: false,
+    gerenciamentoRemotoHabilitado: false,
     sessoesWindows: [],
   };
 

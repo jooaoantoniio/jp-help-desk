@@ -19,6 +19,12 @@ describe('mensagemErro', () => {
     expect(mensagemErro(erroHttp(status))).toBe(SEM_CONEXAO);
   });
 
+  it('504 da própria API (com ProblemDetails) mostra o motivo; 504 de proxy continua genérico', () => {
+    expect(mensagemErro(erroHttp(504, { detail: 'O computador não respondeu em 75 s.' }))).toBe('O computador não respondeu em 75 s.');
+    expect(mensagemErro(erroHttp(504, '<html>Gateway Timeout</html>'))).toBe(SEM_CONEXAO);
+    expect(mensagemErro(erroHttp(502, { detail: 'qualquer' }))).toBe(SEM_CONEXAO);
+  });
+
   it('explica o limite de tentativas (429)', () => {
     expect(mensagemErro(erroHttp(429))).toContain('Muitas tentativas');
   });

@@ -37,14 +37,16 @@ public record DispositivoResponse(
     string ImpressaoDigitalChave,
     bool TerminalRemotoHabilitado,
     bool AcessoNaoAssistidoHabilitado,
-    IReadOnlyList<SessaoWindowsAgente> SessoesWindows)
+    IReadOnlyList<SessaoWindowsAgente> SessoesWindows,
+    bool GerenciamentoRemotoHabilitado)
 {
     // sessoes: as do Windows informadas pelo agente conectado (ignoradas se offline ou revogado).
     public static DispositivoResponse FromEntity(Dispositivo d, bool online, IReadOnlyList<SessaoWindowsAgente>? sessoes = null) => new(
         d.Id, d.Hostname, d.Dominio, d.SistemaOperacional, d.VersaoSistema, d.TipoInstalacao, d.Arquitetura,
         d.VersaoAgente, online && d.Ativo, d.UltimoContatoEm, d.UltimoIp, d.RegistradoEm, d.Ativo, d.RevogadoEm,
         d.ImpressaoDigitalChave, d.TerminalRemotoHabilitado, d.AcessoNaoAssistidoHabilitado,
-        online && d.Ativo ? sessoes ?? [] : []);
+        online && d.Ativo ? sessoes ?? [] : [],
+        d.GerenciamentoRemotoHabilitado);
 }
 
 /// <summary>Contagem para o cabeçalho da tela de dispositivos.</summary>

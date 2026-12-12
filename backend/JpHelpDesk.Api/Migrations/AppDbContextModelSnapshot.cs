@@ -295,6 +295,9 @@ namespace JpHelpDesk.Api.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
+                    b.Property<bool>("GerenciamentoRemotoHabilitado")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Hostname")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -710,6 +713,9 @@ namespace JpHelpDesk.Api.Migrations
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
+
+                    b.Property<bool>("GerenciamentoRemoto")
+                        .HasColumnType("bit");
 
                     b.Property<string>("Nome")
                         .IsRequired()

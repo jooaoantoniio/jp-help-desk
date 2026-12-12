@@ -87,3 +87,10 @@ public class PermissaoAcessoNaoAssistidoRequest
     [Required(ErrorMessage = "Informe se o acesso não assistido está permitido.")]
     public bool? Permitido { get; set; }
 }
+
+/// <summary>Liga ou desliga a permissão "Gerenciamento remoto" (processos e serviços) de um ADMIN ou TECNICO.</summary>
+public class PermissaoGerenciamentoRequest
+{
+    [Required(ErrorMessage = "Informe se o gerenciamento remoto está permitido.")]
+    public bool? Permitido { get; set; }
+}

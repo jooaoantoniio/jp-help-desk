@@ -10,6 +10,7 @@ import { ACAO_AUDITORIA_LABEL, Dispositivo } from '../../models/dispositivo';
 import { DispositivoService } from '../../services/dispositivo.service';
 import { mensagemErro } from '../../services/erro-api';
 import { AcessoRemotoDispositivo } from './acesso-remoto-dispositivo';
+import { GerenciamentoDispositivo } from './gerenciamento-dispositivo';
 import { InventarioDispositivo } from './inventario-dispositivo';
 import { TerminalDispositivo } from './terminal-dispositivo';
 
@@ -32,6 +33,7 @@ export interface DispositivoDetalheDados {
     InventarioDispositivo,
     TerminalDispositivo,
     AcessoRemotoDispositivo,
+    GerenciamentoDispositivo,
   ],
   template: `
     <h2 mat-dialog-title>{{ d.hostname }}</h2>
@@ -59,6 +61,8 @@ export interface DispositivoDetalheDados {
             <dd>{{ d.terminalRemotoHabilitado ? 'Liberado neste computador' : 'Bloqueado neste computador' }}</dd>
             <dt>Acesso não assistido</dt>
             <dd data-testid="nao-assistido-dispositivo">{{ d.acessoNaoAssistidoHabilitado ? 'Liberado neste computador' : 'Bloqueado neste computador' }}</dd>
+            <dt>Processos e serviços</dt>
+            <dd data-testid="gerenciamento-dispositivo">{{ d.gerenciamentoRemotoHabilitado ? 'Ações liberadas neste computador' : 'Só leitura (ações bloqueadas neste computador)' }}</dd>
             <dt>Registrado em</dt>
             <dd>{{ d.registradoEm | date: 'dd/MM/yyyy HH:mm' }}</dd>
             <dt>Identificador</dt>
@@ -83,6 +87,13 @@ export interface DispositivoDetalheDados {
           <!-- Só ao abrir a aba: o cliente SignalR é baixado e o hub conectado apenas por quem vai usar. -->
           <ng-template matTabContent>
             <app-acesso-remoto-dispositivo [dispositivo]="d" />
+          </ng-template>
+        </mat-tab>
+
+        <mat-tab label="Processos e serviços">
+          <!-- Só ao abrir a aba: a lista é lida do computador na hora. -->
+          <ng-template matTabContent>
+            <app-gerenciamento-dispositivo [dispositivo]="d" />
           </ng-template>
         </mat-tab>
 

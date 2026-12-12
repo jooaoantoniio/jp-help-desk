@@ -104,7 +104,8 @@ public sealed class AgenteDeTeste(ApiFactory api) : IAsyncDisposable
     /// Conecta e informa a identificação com o terminal remoto liberado (ou não) na máquina, como o agente real
     /// faz a cada conexão. Espera o servidor gravar.
     /// </summary>
-    public async Task<HubConnection> ConectarComTerminalAsync(bool liberado = true, bool acessoNaoAssistido = false, object[]? sessoes = null)
+    public async Task<HubConnection> ConectarComTerminalAsync(
+        bool liberado = true, bool acessoNaoAssistido = false, object[]? sessoes = null, bool gerenciamentoRemoto = false)
     {
         var conexao = await ConectarAsync(await ObterTokenAsync());
         await conexao.InvokeAsync("AtualizarIdentificacao", new
@@ -118,7 +119,8 @@ public sealed class AgenteDeTeste(ApiFactory api) : IAsyncDisposable
             versaoAgente = "1.0.0-teste",
             terminalRemoto = liberado,
             acessoNaoAssistido,
-            sessoes
+            sessoes,
+            gerenciamentoRemoto
         });
         return conexao;
     }

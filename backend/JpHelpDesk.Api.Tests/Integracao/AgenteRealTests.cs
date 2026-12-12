@@ -347,6 +347,71 @@ public class AgenteRealTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Processos_e_servicos_vao_e_voltam_pelo_agente_real_e_a_trava_chega_ao_painel()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api, gerenciamento: true);
+        await agente.EsperarSituacaoAsync(SituacaoAgente.Conectado);
+        var (tecnicoId, email) = await api.CriarUsuarioAsync("TECNICO");
+        var admin = await api.ClienteComoAsync(ApiFactory.Admin);
+        await (await admin.PutAsJsonAsync($"/api/usuarios/{tecnicoId}/gerenciamento-remoto", new { permitido = true })).EsperarAsync(HttpStatusCode.OK);
+        var tecnico = await api.ClienteComoAsync(email);
+        var rota = $"/api/dispositivos/{agente.Runtime.DispositivoId}";
+
+        await Esperar.AteAsync(async () =>
+        {
+            var dispositivo = await (await tecnico.GetAsync(rota)).EsperarAsync(HttpStatusCode.OK);
+            return dispositivo.GetProperty("gerenciamentoRemotoHabilitado").GetBoolean();
+        }, segundos: 15);
+
+        var processos = await (await tecnico.GetAsync($"{rota}/processos")).EsperarAsync(HttpStatusCode.OK);
+        var servicos = await (await tecnico.GetAsync($"{rota}/servicos")).EsperarAsync(HttpStatusCode.OK);
+        var processo = Assert.Single(processos.GetProperty("processos").EnumerateArray());
+        Assert.Equal("excel.exe", processo.GetProperty("nome").GetString());
+        Assert.Equal("EMPRESA\\bia", processo.GetProperty("usuario").GetString());
+        Assert.Equal("Spooler", Assert.Single(servicos.GetProperty("servicos").EnumerateArray()).GetProperty("nome").GetString());
+
+        var encerrado = await (await tecnico.PostAsJsonAsync($"{rota}/processos/4321/encerramento", new
+        {
+            nome = "excel.exe",
+            iniciadoEm = processo.GetProperty("iniciadoEm").GetDateTimeOffset(),
+            motivo = "Planilha travada"
+        })).EsperarAsync(HttpStatusCode.OK);
+        var reiniciado = await (await tecnico.PostAsJsonAsync($"{rota}/servicos/Spooler/acoes",
+            new { acao = "REINICIAR", motivo = "Fila de impressão parada" })).EsperarAsync(HttpStatusCode.OK);
+
+        Assert.True(encerrado.GetProperty("sucesso").GetBoolean());
+        Assert.Equal("\"excel.exe\" (4321) encerrado.", encerrado.GetProperty("mensagem").GetString());
+        Assert.Equal("EM_EXECUCAO", reiniciado.GetProperty("estadoServico").GetString());
+        Assert.Equal(["encerrar 4321 excel.exe 2026-12-12T09:30:00.0000000+00:00", "REINICIAR_SERVICO Spooler"], agente.Sistema.Acoes);
+    }
+
+    [Fact]
+    public async Task Agente_real_com_a_trava_bloqueada_recusa_mesmo_se_o_servidor_pedir()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api, gerenciamento: false);
+        await agente.EsperarSituacaoAsync(SituacaoAgente.Conectado);
+
+        // O servidor recusa antes (trava informada = bloqueada); aqui o pedido vai direto pelo hub, como se o servidor
+        // estivesse comprometido: o agente confere a própria trava e não age.
+        var pedidos = api.Services.GetRequiredService<PedidosAgente>();
+        var conexoes = api.Services.GetRequiredService<ConexoesAgentes>();
+        var hub = api.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<JpHelpDesk.Api.Hubs.AgentesHub>>();
+        var dispositivoId = agente.Runtime.DispositivoId!.Value;
+        string? conexao = null;
+        await Esperar.AteAsync(() => Task.FromResult((conexao = conexoes.UltimaConexao(dispositivoId)) is not null), segundos: 10);
+        var pedidoId = pedidos.Abrir<JpHelpDesk.Api.DTOs.Gerenciamento.ResultadoAcaoAgente>(dispositivoId, conexao!);
+        var espera = pedidos.EsperarAsync<JpHelpDesk.Api.DTOs.Gerenciamento.ResultadoAcaoAgente>(pedidoId, TimeSpan.FromSeconds(10), CancellationToken.None);
+
+        await Microsoft.AspNetCore.SignalR.ClientProxyExtensions.SendAsync(hub.Clients.Client(conexao!), "ExecutarAcaoGerenciamento",
+            new JpHelpDesk.Api.DTOs.Gerenciamento.AcaoGerenciamentoParaAgente(pedidoId, "PARAR_SERVICO", "Spooler", null, null, null));
+
+        var resultado = await espera;
+        Assert.False(resultado.Sucesso);
+        Assert.Contains("não está liberado", resultado.Mensagem);
+        Assert.Empty(agente.Sistema.Acoes);
+    }
+
+    [Fact]
     public async Task Token_de_instalacao_invalido_deixa_o_agente_aguardando_configuracao()
     {
         await using var agente = await AgenteEmExecucao.IniciarAsync(api, token: "jpa_token-invalido");
@@ -365,10 +430,10 @@ public class AgenteRealTests(ApiFactory api)
         private readonly List<SituacaoAgente> _historico = [];
         private Task _execucao = Task.CompletedTask;
 
-        private AgenteEmExecucao(ApiFactory api, string token, int heartbeatSegundos, double intervaloInventarioHoras, bool terminal)
+        private AgenteEmExecucao(ApiFactory api, string token, int heartbeatSegundos, double intervaloInventarioHoras, bool terminal, bool gerenciamento)
         {
             _api = api;
-            Configuracao = new ConfiguracaoFixa(new ConfiguracaoAgente("http://localhost/", token, terminal));
+            Configuracao = new ConfiguracaoFixa(new ConfiguracaoAgente("http://localhost/", token, terminal, GerenciamentoRemoto: gerenciamento));
             Runtime = new AgenteRuntime(
                 new OpcoesAgente
                 {
@@ -380,7 +445,9 @@ public class AgenteRealTests(ApiFactory api)
                 },
                 Configuracao, Estado, new ProvedorChaveMemoria(), new SistemaFixo(), Coletor,
                 new TerminalRemoto(Configuracao, Processo, TimeProvider.System, NullLogger<TerminalRemoto>.Instance),
-                new TravaAcessoNaoAssistido(Configuracao), AcessoRemoto, Logs,
+                new TravaAcessoNaoAssistido(Configuracao), AcessoRemoto,
+                new GerenciamentoRemoto(Sistema, new TravaGerenciamentoRemoto(Configuracao), NullLogger<GerenciamentoRemoto>.Instance),
+                Logs,
                 new TransporteTestServer(api), TimeProvider.System, NullLogger<AgenteRuntime>.Instance);
             Runtime.SituacaoAlterada += s => { lock (_historico) { _historico.Add(s); } };
         }
@@ -392,12 +459,14 @@ public class AgenteRealTests(ApiFactory api)
         public FilaLogsRemotos Logs { get; } = new();
         public ColetorFixo Coletor { get; } = new();
         public ProcessoFalso Processo { get; } = new();
+        public GerenciadorFixo Sistema { get; } = new();
 
         public static async Task<AgenteEmExecucao> IniciarAsync(
-            ApiFactory api, string? token = null, int heartbeatSegundos = 30, double intervaloInventarioHoras = 6, bool terminal = false)
+            ApiFactory api, string? token = null, int heartbeatSegundos = 30, double intervaloInventarioHoras = 6, bool terminal = false,
+            bool gerenciamento = false)
         {
             var agente = new AgenteEmExecucao(api, token ?? await AgenteDeTeste.CriarTokenRegistroAsync(api), heartbeatSegundos,
-                intervaloInventarioHoras, terminal);
+                intervaloInventarioHoras, terminal, gerenciamento);
             agente._execucao = agente.Runtime.ExecutarAsync(agente._cancelamento.Token);
             return agente;
         }
@@ -527,6 +596,32 @@ public class AgenteRealTests(ApiFactory api)
                 [new VolumeInventario("C:", "Windows", "NTFS", 476L << 30, 120L << 30)],
                 [new RedeInventario("Wi-Fi", "Intel(R) Wi-Fi 6 AX200", "AA-BB-CC-00-11-22", ["192.168.1.20"], [], ["192.168.1.1"], 866)],
                 [new SoftwareInventario(Programa, "1.96.0", "Microsoft Corporation", new DateOnly(2026, 11, 3), "Usuário", null)]);
+        }
+    }
+
+    /// <summary>
+    /// Processos e serviços falsos (o real usa WTS e o SCM do Windows; estes testes também rodam no Linux do CI).
+    /// </summary>
+    private sealed class GerenciadorFixo : IGerenciadorSistema
+    {
+        public ConcurrentQueue<string> Acoes { get; } = new();
+
+        public IReadOnlyList<ProcessoAgente> ListarProcessos(CancellationToken ct) =>
+            [new ProcessoAgente(4321, "excel.exe", 2, "EMPRESA\\bia", 150_000_000, 12.5, DateTimeOffset.Parse("2026-12-12T09:30:00Z"))];
+
+        public IReadOnlyList<ServicoAgente> ListarServicos() =>
+            [new ServicoAgente("Spooler", "Spooler de Impressão", EstadosServico.EmExecucao, InicializacoesServico.Automatica, true)];
+
+        public ResultadoGerenciamento EncerrarProcesso(int pid, string nome, DateTimeOffset? iniciadoEm)
+        {
+            Acoes.Enqueue($"encerrar {pid} {nome} {iniciadoEm:O}");
+            return new(true, $"\"{nome}\" ({pid}) encerrado.");
+        }
+
+        public ResultadoGerenciamento AlterarServico(string nome, string acao)
+        {
+            Acoes.Enqueue($"{acao} {nome}");
+            return new(true, $"\"{nome}\" reiniciado.", EstadosServico.EmExecucao);
         }
     }
 

@@ -24,6 +24,13 @@ public class Usuario
     /// </summary>
     public bool AcessoNaoAssistido { get; set; }
 
+    /// <summary>
+    /// Permissão "Gerenciamento remoto" (Remote Management, Fase 5 — ADR-020): encerrar processos e iniciar, parar ou
+    /// reiniciar serviços, só em computadores com a trava local liberada. Concedida por um ADMIN, individualmente, a
+    /// ADMIN ou TECNICO; desligada por padrão. Ver as listas não depende dela.
+    /// </summary>
+    public bool GerenciamentoRemoto { get; set; }
+
     public DateTimeOffset CriadoEm { get; set; }
     public DateTimeOffset? AtualizadoEm { get; set; }
 

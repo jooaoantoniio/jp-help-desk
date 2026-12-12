@@ -25,6 +25,9 @@ public static class ProtocoloAgente
         public const string FinalizarComando = "FinalizarComando";
         public const string AtualizarSessaoRemota = "AtualizarSessaoRemota";
         public const string EnviarSinalSessaoRemota = "EnviarSinalSessaoRemota";
+        public const string ResponderProcessos = "ResponderProcessos";
+        public const string ResponderServicos = "ResponderServicos";
+        public const string ResponderAcaoGerenciamento = "ResponderAcaoGerenciamento";
     }
 
     /// <summary>
@@ -55,6 +58,17 @@ public static class ProtocoloAgente
 
         /// <summary>Acesso remoto: o técnico encerrou (argumento: ID da sessão).</summary>
         public const string EncerrarSessaoRemota = "EncerrarSessaoRemota";
+
+        /// <summary>Processos e serviços: listar (<see cref="PedidoListaAgente"/>). Só leitura.</summary>
+        public const string ListarProcessos = "ListarProcessos";
+
+        public const string ListarServicos = "ListarServicos";
+
+        /// <summary>
+        /// Encerrar um processo ou iniciar/parar/reiniciar um serviço (<see cref="AcaoGerenciamentoAgente"/>). Só se o
+        /// administrador da máquina liberou (agent.json "gerenciamentoRemoto": true) — ADR-020.
+        /// </summary>
+        public const string ExecutarAcaoGerenciamento = "ExecutarAcaoGerenciamento";
     }
 
     /// <summary>Máximo de registros de log por chamada aceito pelo hub.</summary>

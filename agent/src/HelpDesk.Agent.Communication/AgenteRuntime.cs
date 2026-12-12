@@ -62,6 +62,7 @@ public sealed class AgenteRuntime(
     TerminalRemoto terminal,
     TravaAcessoNaoAssistido travaNaoAssistido,
     IAcessoRemoto acessoRemoto,
+    GerenciamentoRemoto gerenciamento,
     FilaLogsRemotos filaLogs,
     ITransporteAgente transporte,
     TimeProvider tempo,
@@ -87,6 +88,7 @@ public sealed class AgenteRuntime(
     /// <summary>Último estado da trava do terminal informado ao servidor (reenvia a identificação se mudar).</summary>
     private bool _terminalInformado;
     private bool _naoAssistidoInformado;
+    private bool _gerenciamentoInformado;
     /// <summary>Última lista de sessões do Windows informada (reenvia a identificação se mudar: login, logoff, RDP).</summary>
     private string _sessoesInformadas = string.Empty;
 
@@ -280,6 +282,15 @@ public sealed class AgenteRuntime(
         conexao.On<SinalSessaoRemota>(ProtocoloAgente.MensagensServidor.SinalSessaoRemota, acessoRemoto.ReceberSinal);
         conexao.On<Guid>(ProtocoloAgente.MensagensServidor.EncerrarSessaoRemota, acessoRemoto.Encerrar);
 
+        // Processos e serviços (Fase 5): o pedido volta na hora; a resposta vai por outro método do hub com o mesmo ID.
+        var canalGerenciamento = new CanalGerenciamentoHub(conexao);
+        conexao.On<PedidoListaAgente>(ProtocoloAgente.MensagensServidor.ListarProcessos, pedido =>
+            gerenciamento.ReceberListaProcessos(pedido, canalGerenciamento, VidaConexao()));
+        conexao.On<PedidoListaAgente>(ProtocoloAgente.MensagensServidor.ListarServicos, pedido =>
+            gerenciamento.ReceberListaServicos(pedido, canalGerenciamento, VidaConexao()));
+        conexao.On<AcaoGerenciamentoAgente>(ProtocoloAgente.MensagensServidor.ExecutarAcaoGerenciamento, acao =>
+            gerenciamento.ReceberAcao(acao, canalGerenciamento, VidaConexao()));
+
         var falhasSeguidas = 0;
         while (true)
         {
@@ -366,6 +377,7 @@ public sealed class AgenteRuntime(
 
                 // Trava alterada na máquina ("terminal-remoto" / "acesso-nao-assistido" habilitar/desabilitar): o painel acompanha.
                 if (terminal.Liberado() != _terminalInformado || travaNaoAssistido.Liberado() != _naoAssistidoInformado
+                    || gerenciamento.Liberado() != _gerenciamentoInformado
                     || Resumo(SessoesWindows()) != _sessoesInformadas)
                 {
                     await InformarIdentificacaoAsync(conexao, ct);
@@ -444,9 +456,10 @@ public sealed class AgenteRuntime(
     {
         var liberado = terminal.Liberado();
         var naoAssistido = travaNaoAssistido.Liberado();
+        var gerenciar = gerenciamento.Liberado();
         var sessoes = SessoesWindows();
         await InvocarAsync(conexao, ProtocoloAgente.MetodosHub.AtualizarIdentificacao,
-            sistema.Obter() with { TerminalRemoto = liberado, AcessoNaoAssistido = naoAssistido, Sessoes = sessoes }, ct);
+            sistema.Obter() with { TerminalRemoto = liberado, AcessoNaoAssistido = naoAssistido, Sessoes = sessoes, GerenciamentoRemoto = gerenciar }, ct);
         _sessoesInformadas = Resumo(sessoes);
         if (liberado != _terminalInformado || ConexoesEstabelecidas == 1)
         {
@@ -458,8 +471,14 @@ public sealed class AgenteRuntime(
             logger.LogInformation("Acesso remoto não assistido {Estado} neste computador.", naoAssistido ? "liberado" : "não liberado");
         }
 
+        if (gerenciar != _gerenciamentoInformado || ConexoesEstabelecidas == 1)
+        {
+            logger.LogInformation("Gerenciamento de processos e serviços {Estado} neste computador.", gerenciar ? "liberado" : "não liberado");
+        }
+
         _terminalInformado = liberado;
         _naoAssistidoInformado = naoAssistido;
+        _gerenciamentoInformado = gerenciar;
     }
 
     /// <summary>Sessões do Windows agora (falha na consulta = lista vazia: o servidor escolhe a tela física).</summary>
@@ -478,6 +497,9 @@ public sealed class AgenteRuntime(
 
     private static string Resumo(IReadOnlyList<SessaoWindowsAgente> sessoes) =>
         string.Join(";", sessoes.Select(s => $"{s.Id}|{s.Usuario}|{s.Tipo}|{s.Estado}"));
+
+    private CancellationToken VidaConexao() =>
+        Volatile.Read(ref _vidaConexao)?.Token ?? new CancellationToken(canceled: true);
 
     private async Task EncerrarVidaConexaoAsync()
     {
@@ -603,6 +625,28 @@ internal sealed class CanalComandosHub(HubConnection conexao) : ICanalComandos
         return limite;
     }
 }
+/// <summary>Respostas de processos e serviços pelos métodos do hub (limite de 15 s, como as demais).</summary>
+internal sealed class CanalGerenciamentoHub(HubConnection conexao) : ICanalGerenciamento
+{
+    private static readonly TimeSpan Limite = TimeSpan.FromSeconds(15);
+
+    public Task ResponderProcessosAsync(ListaProcessosAgente lista, CancellationToken ct) =>
+        InvocarAsync(ProtocoloAgente.MetodosHub.ResponderProcessos, lista, ct);
+
+    public Task ResponderServicosAsync(ListaServicosAgente lista, CancellationToken ct) =>
+        InvocarAsync(ProtocoloAgente.MetodosHub.ResponderServicos, lista, ct);
+
+    public Task ResponderAcaoAsync(ResultadoAcaoAgente resultado, CancellationToken ct) =>
+        InvocarAsync(ProtocoloAgente.MetodosHub.ResponderAcaoGerenciamento, resultado, ct);
+
+    private async Task InvocarAsync(string metodo, object argumento, CancellationToken ct)
+    {
+        using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limite.CancelAfter(Limite);
+        await conexao.InvokeAsync(metodo, argumento, limite.Token);
+    }
+}
+
 /// <summary>Chamadas do acesso remoto ao servidor pelos métodos do hub.</summary>
 internal sealed class CanalSessoesHub(HubConnection conexao) : ICanalSessoes
 {

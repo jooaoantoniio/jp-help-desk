@@ -58,6 +58,12 @@ public class IdentificacaoAgente : IValidatableObject
     public bool AcessoNaoAssistido { get; set; }
 
     /// <summary>
+    /// Ações em processos e serviços liberadas na máquina pelo administrador local (instalador GERENCIAMENTO_REMOTO=1).
+    /// Agentes anteriores à Fase 5 não enviam: fica false.
+    /// </summary>
+    public bool GerenciamentoRemoto { get; set; }
+
+    /// <summary>
     /// Sessões do Windows com tela (console e RDP), para o técnico escolher qual acessar. Agentes anteriores à
     /// Fase 4 (parte 4c) não enviam: fica vazio e o agente escolhe sozinho.
     /// </summary>

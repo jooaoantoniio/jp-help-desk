@@ -13,8 +13,9 @@ Arquitetura e decisões: [docs/remote-management](../docs/remote-management/).
 | `src/HelpDesk.Agent.Inventory` | Coleta de inventário: WMI (`System.Management`), sessões WTS, programas pelas chaves `Uninstall` do registro (nunca `Win32_Product`), rede, volumes |
 | `src/HelpDesk.Agent.Diagnostics` | Execução do terminal remoto: PowerShell/CMD num Job Object (encerra o processo e os filhos), saída pela code page OEM |
 | `src/HelpDesk.Agent.SessionHelper` | Acesso remoto (Fase 4, em andamento): processo na sessão do usuário com captura DXGI (GDI em sessão RDP), codificação H.264 (Media Foundation) e Named Pipe protegido com o serviço |
+| `src/HelpDesk.Agent.Management` | Processos e serviços (Fase 5a): lista com CPU, memória, sessão e usuário; encerrar processo e iniciar/parar/reiniciar serviço, com proteções |
 | `src/HelpDesk.Agent.Communication` | Cliente HTTPS (registro, desafio-resposta, envio do inventário), `AgenteRuntime` (WSS/SignalR, heartbeat, reconexão, revogação, quando enviar o inventário), logs remotos, `TerminalRemoto` (trava local, limites, saída em lotes) |
-| `src/HelpDesk.Agent.Service` | Windows Service (`JpHelpDeskAgent`), log em arquivo e Event Log; comandos do instalador (`validar`, `configurar`, `remover-dados`), `terminal-remoto`, `acesso-nao-assistido` e `sessao-helper` (uso interno do serviço) |
+| `src/HelpDesk.Agent.Service` | Windows Service (`JpHelpDeskAgent`), log em arquivo e Event Log; comandos do instalador (`validar`, `configurar`, `remover-dados`), `terminal-remoto`, `acesso-nao-assistido`, `gerenciamento-remoto` e `sessao-helper` (uso interno do serviço) |
 | `installer/msi`, `installer/bundle` | Instalador WiX 7: MSI (serviço, recuperação, Event Log) e EXE (Burn) com tela em pt-BR |
 | `tests/HelpDesk.Agent.Tests` | Testes no Windows (CNG, registro, ACL, decisões do runtime, logs, normalização e coleta real do inventário) |
 
@@ -63,6 +64,23 @@ Os comandos rodam como **SYSTEM**:
 
 Cada comando fica no Event Log (Application, fonte "JP Help Desk Agent") e no log local, com id, shell e texto no
 início e status no fim. Regras e limitações: [ADR-014](../docs/remote-management/decisoes.md).
+
+## Processos e serviços (Fase 5a)
+
+Qualquer pessoa da equipe que vê o dispositivo vê a lista de processos e serviços (aba **Processos e serviços**).
+**Agir** (encerrar processo; iniciar, parar ou reiniciar serviço) exige as mesmas duas chaves do terminal:
+
+1. **Trava local** (desligada por padrão):
+
+   | Como | Comando (prompt como administrador) |
+   |---|---|
+   | Na instalação (EXE) | caixa "Liberar o gerenciamento de processos e serviços", ou `JpHelpDeskAgentSetup.exe /quiet ... GERENCIAMENTO_REMOTO=1` |
+   | Na instalação (MSI) | `msiexec /i JpHelpDeskAgent.msi ... GERENCIAMENTO_REMOTO=1 /qn` |
+   | Depois de instalado | `"C:\Program Files\JP Help Desk Agent\JpHelpDesk.Agent.exe" gerenciamento-remoto habilitar` (ou `desabilitar`, `status`) |
+2. **Permissão "Gerenciamento remoto"** da pessoa, concedida pelo ADMIN na tela **Usuários**.
+
+Cada ação pede motivo, vai para a auditoria e para o Event Log. O agente nunca encerra processos essenciais do
+Windows nem a si mesmo, e não para o próprio serviço. Regras: [ADR-020](../docs/remote-management/decisoes.md).
 
 ## Acesso remoto (Fase 4, em andamento: assistido, não assistido, área de trabalho segura e sessões prontos)
 

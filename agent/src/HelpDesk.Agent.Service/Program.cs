@@ -7,6 +7,7 @@ using HelpDesk.Agent.Core.Sistema;
 using HelpDesk.Agent.Diagnostics;
 using HelpDesk.Agent.Core.Contratos;
 using HelpDesk.Agent.Inventory;
+using HelpDesk.Agent.Management;
 using HelpDesk.Agent.RemoteAccess;
 using HelpDesk.Agent.Service;
 using HelpDesk.Agent.Service.Instalacao;
@@ -115,6 +116,19 @@ if (args.Length > 0 && args[0] == ComandoTerminalRemoto.Comando)
     return ComandoTerminalRemoto.Executar(args, Path.Combine(opcoes.DiretorioDados, ArquivoConfiguracao.NomeArquivo), Console.Out);
 }
 
+// ---------- Trava local de processos e serviços: "JpHelpDesk.Agent.exe gerenciamento-remoto habilitar|desabilitar|status" ----------
+
+if (args.Length > 0 && args[0] == ComandoGerenciamentoRemoto.Comando)
+{
+    if (opcoes.ProtegerDiretorioDados && !EhSistemaOuAdministrador())
+    {
+        Console.Error.WriteLine("gerenciamento-remoto exige administrador.");
+        return 1;
+    }
+
+    return ComandoGerenciamentoRemoto.Executar(args, Path.Combine(opcoes.DiretorioDados, ArquivoConfiguracao.NomeArquivo), Console.Out);
+}
+
 // ---------- Trava local do acesso não assistido: "JpHelpDesk.Agent.exe acesso-nao-assistido habilitar|desabilitar|status" ----------
 
 if (args.Length > 0 && args[0] == ComandoAcessoNaoAssistido.Comando)
@@ -168,6 +182,9 @@ if (WindowsServiceHelpers.IsWindowsService())
 
     // Acesso remoto: pedido, resposta do usuário, início e fim de cada sessão.
     builder.Logging.AddFilter<EventLogLoggerProvider>(typeof(AcessoRemoto).FullName, LogLevel.Information);
+
+    // Processos e serviços: cada ação (encerrar, iniciar, parar, reiniciar) e o resultado.
+    builder.Logging.AddFilter<EventLogLoggerProvider>(typeof(GerenciamentoRemoto).FullName, LogLevel.Information);
 }
 else
 {
@@ -188,6 +205,9 @@ builder.Services.AddSingleton<IColetorInventario, ColetorInventarioWindows>();
 builder.Services.AddSingleton<IExecutorProcessos, ExecutorProcessosWindows>();
 builder.Services.AddSingleton<TerminalRemoto>();
 builder.Services.AddSingleton<TravaAcessoNaoAssistido>();
+builder.Services.AddSingleton<TravaGerenciamentoRemoto>();
+builder.Services.AddSingleton<IGerenciadorSistema>(new GerenciadorWindows(NomeServico));
+builder.Services.AddSingleton<GerenciamentoRemoto>();
 builder.Services.AddSingleton<IAmbienteSessao, AmbienteSessaoWindows>();
 builder.Services.AddSingleton<ILancadorHelper>(new LancadorHelperWindows(
     Environment.ProcessPath ?? throw new InvalidOperationException("Caminho do executável do agente desconhecido.")));

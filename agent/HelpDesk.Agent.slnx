@@ -4,6 +4,7 @@
     <Project Path="src/HelpDesk.Agent.Communication/HelpDesk.Agent.Communication.csproj" />
     <Project Path="src/HelpDesk.Agent.Diagnostics/HelpDesk.Agent.Diagnostics.csproj" />
     <Project Path="src/HelpDesk.Agent.Inventory/HelpDesk.Agent.Inventory.csproj" />
+    <Project Path="src/HelpDesk.Agent.Management/HelpDesk.Agent.Management.csproj" />
     <Project Path="src/HelpDesk.Agent.RemoteAccess/HelpDesk.Agent.RemoteAccess.csproj" />
     <Project Path="src/HelpDesk.Agent.Service/HelpDesk.Agent.Service.csproj" />
     <Project Path="src/HelpDesk.Agent.SessionHelper/HelpDesk.Agent.SessionHelper.csproj" />

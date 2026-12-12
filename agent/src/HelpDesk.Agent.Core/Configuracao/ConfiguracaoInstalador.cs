@@ -2,10 +2,19 @@ using HelpDesk.Agent.Core.Armazenamento;
 
 namespace HelpDesk.Agent.Core.Configuracao;
 
-/// <summary>Valores informados no instalador (SERVIDOR_URL, TOKEN_REGISTRO, TERMINAL_REMOTO e ACESSO_NAO_ASSISTIDO).</summary>
+/// <summary>
+/// Valores informados no instalador (SERVIDOR_URL, TOKEN_REGISTRO, TERMINAL_REMOTO, ACESSO_NAO_ASSISTIDO e
+/// GERENCIAMENTO_REMOTO).
+/// </summary>
 /// <param name="TerminalRemoto">null = não informado (mantém o valor atual; numa instalação nova, desligado).</param>
 /// <param name="AcessoNaoAssistido">null = não informado (mantém o valor atual; numa instalação nova, desligado).</param>
-public record DadosInstalador(string? ServidorUrl, string? TokenRegistro, bool? TerminalRemoto = null, bool? AcessoNaoAssistido = null);
+/// <param name="GerenciamentoRemoto">null = não informado (mantém o valor atual; numa instalação nova, desligado).</param>
+public record DadosInstalador(
+    string? ServidorUrl,
+    string? TokenRegistro,
+    bool? TerminalRemoto = null,
+    bool? AcessoNaoAssistido = null,
+    bool? GerenciamentoRemoto = null);
 
 /// <summary>
 /// Grava no agent.json o que o instalador recebeu. Chamado pelo MSI (<c>JpHelpDesk.Agent.exe configurar</c>)
@@ -18,7 +27,7 @@ public static class ConfiguracaoInstalador
     /// Um endereço novo faz o runtime registrar o computador de novo.</para>
     /// <para>O endereço é validado aqui (https obrigatório) para a instalação falhar já, com o motivo,
     /// em vez de deixar um agente instalado que nunca conecta.</para>
-    /// <para>Só TERMINAL_REMOTO ou ACESSO_NAO_ASSISTIDO (atualização que liga/desliga uma trava) também é aceito, desde
+    /// <para>Só TERMINAL_REMOTO, ACESSO_NAO_ASSISTIDO ou GERENCIAMENTO_REMOTO (atualização que liga/desliga uma trava) também é aceito, desde
     /// que já exista configuração.</para>
     /// </remarks>
     /// <exception cref="ConfiguracaoInvalidaException">Nada informado, endereço ausente ou inseguro.</exception>
@@ -26,7 +35,8 @@ public static class ConfiguracaoInstalador
     {
         var servidor = Normalizar(dados.ServidorUrl);
         var token = Normalizar(dados.TokenRegistro);
-        if (servidor is null && token is null && dados.TerminalRemoto is null && dados.AcessoNaoAssistido is null)
+        if (servidor is null && token is null && dados.TerminalRemoto is null && dados.AcessoNaoAssistido is null
+            && dados.GerenciamentoRemoto is null)
         {
             throw new ConfiguracaoInvalidaException("Informe o endereço do servidor e/ou o token de instalação.");
         }
@@ -41,7 +51,8 @@ public static class ConfiguracaoInstalador
             servidorFinal,
             token ?? atual?.TokenRegistro,
             dados.TerminalRemoto ?? atual?.TerminalRemoto ?? false,
-            dados.AcessoNaoAssistido ?? atual?.AcessoNaoAssistido ?? false));
+            dados.AcessoNaoAssistido ?? atual?.AcessoNaoAssistido ?? false,
+            dados.GerenciamentoRemoto ?? atual?.GerenciamentoRemoto ?? false));
     }
 
     /// <summary>Liga/desliga o terminal remoto numa instalação existente (comando <c>terminal-remoto</c>).</summary>
@@ -60,6 +71,15 @@ public static class ConfiguracaoInstalador
         var atual = LerSeExistir(caminhoConfiguracao)
             ?? throw new ConfiguracaoInvalidaException($"Agente não configurado ({caminhoConfiguracao}). Instale-o antes.");
         ArquivoJson.GravarAtomico(caminhoConfiguracao, atual with { AcessoNaoAssistido = habilitado });
+    }
+
+    /// <summary>Liga/desliga as ações em processos e serviços numa instalação existente (comando <c>gerenciamento-remoto</c>).</summary>
+    /// <exception cref="ConfiguracaoInvalidaException">Agente não configurado.</exception>
+    public static void DefinirGerenciamentoRemoto(string caminhoConfiguracao, bool habilitado)
+    {
+        var atual = LerSeExistir(caminhoConfiguracao)
+            ?? throw new ConfiguracaoInvalidaException($"Agente não configurado ({caminhoConfiguracao}). Instale-o antes.");
+        ArquivoJson.GravarAtomico(caminhoConfiguracao, atual with { GerenciamentoRemoto = habilitado });
     }
 
     private static ConfiguracaoAgente? LerSeExistir(string caminhoConfiguracao)
