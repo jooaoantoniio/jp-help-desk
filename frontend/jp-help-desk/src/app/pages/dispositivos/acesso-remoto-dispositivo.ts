@@ -4,7 +4,7 @@ import { rxResource } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
-import { Dispositivo } from '../../models/dispositivo';
+import { Dispositivo, SessaoWindows } from '../../models/dispositivo';
 import {
   MENSAGEM_CTRL_ALT_DEL,
   MENSAGEM_SOLTAR_TUDO,
@@ -49,6 +49,19 @@ import { mensagemErro } from '../../services/erro-api';
           <input class="entrada" type="text" aria-label="Motivo" data-testid="motivo"
                  placeholder="Motivo (ex.: Chamado #123 — erro ao abrir o sistema)" [maxLength]="limites.motivoMaximo"
                  [value]="motivo()" (input)="motivo.set($any($event.target).value)" />
+          @if (escolherSessao()) {
+            <label class="campo">
+              Sessão do Windows
+              <select class="entrada" data-testid="sessao-windows" aria-label="Sessão do Windows"
+                      (change)="sessaoEscolhida.set(+$any($event.target).value)">
+                @for (s of sessoesWindows(); track s.id) {
+                  <option [value]="s.id" [disabled]="s.estado !== 'ATIVA'" [selected]="s.id === sessaoSelecionada()">
+                    {{ descreverSessao(s) }}
+                  </option>
+                }
+              </select>
+            </label>
+          }
           <label class="opcao">
             <input type="checkbox" data-testid="controle" [checked]="controle()"
                    (change)="controle.set($any($event.target).checked)" />
@@ -158,6 +171,7 @@ import { mensagemErro } from '../../services/erro-api';
     .acoes { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
     .dica { color: var(--jp-text-muted); font-size: 13px; }
     .opcao { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+    .campo { display: grid; gap: 4px; font-size: 13px; color: var(--jp-text-muted); }
     .tela video.controlavel { cursor: crosshair; touch-action: none; outline: none; }
     .tela video.controlavel:focus-visible { box-shadow: inset 0 0 0 2px #60a5fa; }
     .situacao { display: flex; gap: 10px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
@@ -185,6 +199,23 @@ export class AcessoRemotoDispositivo {
   protected readonly controle = signal(false);
   protected readonly naoAssistido = signal(false);
 
+  /** Sessões do Windows informadas pelo agente (4c). Com uma só (ou nenhuma), o agente escolhe sozinho. */
+  protected readonly sessoesWindows = computed(() => this.dispositivo().sessoesWindows ?? []);
+  protected readonly escolherSessao = computed(() => this.sessoesWindows().length > 1);
+  protected readonly sessaoEscolhida = signal<number | null>(null);
+
+  /** A escolhida, se ainda estiver ativa; senão a tela física com alguém, outra com alguém ou a tela de login. */
+  protected readonly sessaoSelecionada = computed(() => {
+    const ativas = this.sessoesWindows().filter((s) => s.estado === 'ATIVA');
+    const escolhida = ativas.find((s) => s.id === this.sessaoEscolhida());
+    return (
+      escolhida ??
+      ativas.find((s) => s.tipo === 'CONSOLE' && s.usuario !== null) ??
+      ativas.find((s) => s.usuario !== null) ??
+      ativas[0]
+    )?.id ?? null;
+  });
+
   private readonly auth = inject(AuthService);
 
   /** As duas chaves do ADR-018: a permissão do técnico logado e a trava liberada no computador (a API confere de novo). */
@@ -209,7 +240,11 @@ export class AcessoRemotoDispositivo {
     return this.sessao.etapa() === 'abrindo' || (s !== null && sessaoEmAndamento(s.status));
   });
   protected readonly podePedir = computed(
-    () => this.dispositivo().online && !this.emAndamento() && this.motivo().trim().length >= LIMITES_SESSAO.motivoMinimo,
+    () =>
+      this.dispositivo().online &&
+      !this.emAndamento() &&
+      this.motivo().trim().length >= LIMITES_SESSAO.motivoMinimo &&
+      (!this.escolherSessao() || this.sessaoSelecionada() !== null),
   );
 
   private readonly versaoHistorico = signal(0);
@@ -246,8 +281,20 @@ export class AcessoRemotoDispositivo {
 
   protected pedir(): void {
     if (this.podePedir()) {
-      void this.sessao.iniciar(this.dispositivo().id, this.motivo(), this.controle(), this.podeNaoAssistido() && this.naoAssistido());
+      void this.sessao.iniciar(
+        this.dispositivo().id,
+        this.motivo(),
+        this.controle(),
+        this.podeNaoAssistido() && this.naoAssistido(),
+        this.escolherSessao() ? this.sessaoSelecionada() : null,
+      );
     }
+  }
+
+  protected descreverSessao(s: SessaoWindows): string {
+    const quem = s.usuario ?? 'Tela de login (ninguém conectado)';
+    const onde = s.tipo === 'CONSOLE' ? 'tela física' : 'Área de Trabalho Remota';
+    return `${quem} — ${onde}, sessão ${s.id}${s.estado === 'ATIVA' ? '' : ' (desconectada — sem tela)'}`;
   }
 
   protected encerrar(): void {

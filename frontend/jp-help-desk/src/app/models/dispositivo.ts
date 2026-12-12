@@ -23,6 +23,19 @@ export interface Dispositivo {
   terminalRemotoHabilitado: boolean;
   /** Trava local do acesso não assistido liberada no computador (instalador ACESSO_NAO_ASSISTIDO=1). */
   acessoNaoAssistidoHabilitado: boolean;
+  /** Sessões do Windows com tela informadas pelo agente conectado (vazio se offline ou agente antigo). */
+  sessoesWindows: SessaoWindows[];
+}
+
+/** Sessão do Windows (console ou Área de Trabalho Remota) que o técnico pode escolher no acesso remoto. */
+export interface SessaoWindows {
+  /** Número da sessão no Windows (o mesmo de query session). */
+  id: number;
+  /** DOMINIO\usuario; null = tela de login (ninguém conectado). */
+  usuario: string | null;
+  tipo: 'CONSOLE' | 'RDP';
+  /** DESCONECTADA: o usuário saiu sem fazer logoff — não há tela para transmitir. */
+  estado: 'ATIVA' | 'DESCONECTADA';
 }
 
 export interface DispositivoFiltro extends Paginacao {

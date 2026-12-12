@@ -29,8 +29,8 @@ public sealed record RecursosHelper(
 {
     /// <summary>Captura DXGI, codificador H.264 e barra Win32 do Windows.</summary>
     public static RecursosHelper DoWindows() => new(
-        CapturaTela.Monitores,
-        indice => new CapturaTela(indice),
+        CapturaTela.MonitoresDaSessao,
+        CapturaTela.Abrir, // DXGI; GDI numa sessão RDP sem DXGI (ADR-018, 4c)
         (largura, altura, qps, kbps) => new CodificadorWindows(new CodificadorH264(largura, altura, qps, kbps)),
         // Uma barra em cada área de trabalho que aparecer (inclusive a segura, como SYSTEM): ADR-018, 4b.
         (opcoes, aoEncerrar, aoRetirarControle) => new BarraAreasTrabalho(opcoes, aoEncerrar, aoRetirarControle, TimeProvider.System),

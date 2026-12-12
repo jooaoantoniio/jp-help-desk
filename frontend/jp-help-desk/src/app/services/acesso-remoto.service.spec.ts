@@ -30,7 +30,7 @@ describe('SessaoAcessoRemoto', () => {
 
     await sessao.iniciar('d1', '  Chamado #9  ');
 
-    expect(hub.chamadas[0]).toEqual({ metodo: 'IniciarSessao', args: [{ dispositivoId: 'd1', motivo: 'Chamado #9', controle: false, naoAssistido: false }] });
+    expect(hub.chamadas[0]).toEqual({ metodo: 'IniciarSessao', args: [{ dispositivoId: 'd1', motivo: 'Chamado #9', controle: false, naoAssistido: false, sessaoWindows: null }] });
     expect(sessao.etapa()).toBe('em-andamento');
     expect(sessao.sessao()?.status).toBe('SOLICITADA');
     expect(peers[0].config.iceServers).toEqual([
@@ -65,7 +65,7 @@ describe('SessaoAcessoRemoto', () => {
   it('com controle: o canal "entrada" do agente só vale com a sessão ativa, e o "Só ver" do usuário corta o envio', async () => {
     hub.respostaIniciar = { sessao: sessaoRemota('SOLICITADA', { controle: true }), servidoresIce: [] };
     await sessao.iniciar('d1', 'Chamado #9', true);
-    expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Chamado #9', controle: true, naoAssistido: false });
+    expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Chamado #9', controle: true, naoAssistido: false, sessaoWindows: null });
 
     const canal = peers[0].abrirCanal('entrada');
     expect(sessao.controlando()).toBe(false); // ainda conectando

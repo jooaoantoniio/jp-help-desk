@@ -1,4 +1,5 @@
 using JpHelpDesk.Api.DTOs.AcessoRemoto;
+using JpHelpDesk.Api.DTOs.Agentes;
 using JpHelpDesk.Api.DTOs.Common;
 using JpHelpDesk.Api.Exceptions;
 using JpHelpDesk.Api.Hubs;
@@ -122,6 +123,8 @@ public class SessaoRemotaService(
         var conexaoAgente = conexoes.UltimaConexao(dispositivoId)
             ?? throw new ConflitoException("O computador está offline.");
 
+        var sessaoWindows = EscolherSessaoWindows(dispositivoId, request.SessaoWindows);
+
         var agora = timeProvider.GetUtcNow();
         var sessao = new SessaoRemota
         {
@@ -152,12 +155,13 @@ public class SessaoRemotaService(
         }
 
         await auditoria.RegistrarAsync(AcoesAuditoria.SessaoRemotaSolicitada,
-            $"Acesso remoto {DescreverTipo(sessao)} ({DescreverModo(sessao)}) a '{dispositivo.Hostname}' pedido por {usuario.Nome}. Motivo: {Resumir(motivo, 300)}",
+            $"Acesso remoto {DescreverTipo(sessao)} ({DescreverModo(sessao)}) a '{dispositivo.Hostname}'{DescreverSessaoWindows(sessaoWindows)} pedido por {usuario.Nome}. Motivo: {Resumir(motivo, 300)}",
             usuario.Id, dispositivoId, ip, cancellationToken);
 
         var servidores = servidoresIce.Para(sessao.Id);
         await hubAgentes.Clients.Client(conexaoAgente).SendAsync(MensagemIniciarSessao,
-            new SessaoParaAgente(sessao.Id, usuario.Nome, motivo, servidores, sessao.Controle, sessao.Modo == ModoSessaoRemota.NaoAssistido),
+            new SessaoParaAgente(sessao.Id, usuario.Nome, motivo, servidores, sessao.Controle, sessao.Modo == ModoSessaoRemota.NaoAssistido,
+                sessaoWindows?.Id),
             cancellationToken);
 
         // A conexão pode ter caído entre a escolha e o envio: aí ninguém vai responder.
@@ -344,6 +348,33 @@ public class SessaoRemotaService(
     }
 
     private static string DescreverModo(SessaoRemota sessao) => sessao.Controle ? "ver e controlar" : "só ver";
+
+    /// <summary>
+    /// Confere a sessão do Windows escolhida contra a lista que o agente informou (Parte 4c). O agente confere de
+    /// novo: a lista pode ter mudado entre a tela e o pedido.
+    /// </summary>
+    private SessaoWindowsAgente? EscolherSessaoWindows(Guid dispositivoId, int? escolhida)
+    {
+        if (escolhida is null)
+        {
+            return null;
+        }
+
+        var sessao = conexoes.SessoesDe(dispositivoId).FirstOrDefault(s => s.Id == escolhida)
+            ?? throw new RegraNegocioException(
+                $"A sessão {escolhida} do Windows não existe mais neste computador. Atualize a tela e escolha de novo.");
+        if (sessao.Estado != EstadosSessaoWindows.Ativa)
+        {
+            throw new RegraNegocioException(
+                $"A sessão de {sessao.Usuario ?? "(sem usuário)"} está desconectada: não há tela para transmitir nem quem responda.");
+        }
+
+        return sessao;
+    }
+
+    private static string DescreverSessaoWindows(SessaoWindowsAgente? sessao) => sessao is null
+        ? string.Empty
+        : $" (sessão {sessao.Id} do Windows, {sessao.Tipo}{(sessao.Usuario is null ? string.Empty : ", " + sessao.Usuario)})";
 
     private static string DescreverTipo(SessaoRemota sessao) => sessao.Modo == ModoSessaoRemota.NaoAssistido ? "NÃO ASSISTIDO" : "assistido";
 

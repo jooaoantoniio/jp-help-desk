@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using JpHelpDesk.Api.DTOs.Agentes;
 using JpHelpDesk.Api.Services.Agentes;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -73,5 +74,33 @@ public class AgentesSegurancaTests
         Assert.Equal(2, conexoes.Derrubar(id));
         Assert.Equal(2, abortadas);
         Assert.False(conexoes.EstaOnline(id));
+    }
+
+    [Fact]
+    public void Sessoes_do_Windows_valem_so_para_conexao_aberta_e_somem_com_a_ultima()
+    {
+        var conexoes = new ConexoesAgentes();
+        var id = Guid.NewGuid();
+        SessaoWindowsAgente[] sessoes = [new(1, @"EMPRESA\joao", TiposSessaoWindows.Console, EstadosSessaoWindows.Ativa)];
+
+        conexoes.InformarSessoes(id, "a", sessoes);
+        Assert.Empty(conexoes.SessoesDe(id)); // conexão que não existe (já caiu): ignorada
+
+        conexoes.Conectar(id, "a", () => { });
+        conexoes.Conectar(id, "b", () => { });
+        conexoes.InformarSessoes(id, "a", sessoes);
+        conexoes.Desconectar(id, "a");
+        Assert.Single(conexoes.SessoesDe(id)); // reconexão: continua online
+
+        conexoes.InformarSessoes(id, "a", []); // a conexão que caiu não sobrescreve a lista da que ficou
+        Assert.Single(conexoes.SessoesDe(id));
+
+        conexoes.Desconectar(id, "b");
+        Assert.Empty(conexoes.SessoesDe(id));
+
+        conexoes.Conectar(id, "c", () => { });
+        conexoes.InformarSessoes(id, "c", sessoes);
+        conexoes.Derrubar(id);
+        Assert.Empty(conexoes.SessoesDe(id));
     }
 }

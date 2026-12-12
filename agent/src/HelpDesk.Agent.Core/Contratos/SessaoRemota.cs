@@ -17,8 +17,35 @@ public record ServidorIce(IReadOnlyList<string> Urls, string? Usuario, string? C
 /// Sem a pergunta ao usuário (ADR-018). O servidor só manda isso para técnico com a permissão "Acesso não assistido";
 /// o agente confere de novo a própria trava local e recusa se ela não estiver liberada. A barra aparece do mesmo jeito.
 /// </param>
+/// <param name="SessaoWindows">
+/// Sessão do Windows escolhida pelo técnico (ADR-018, 4c); <c>null</c> = a que está na tela física ou, se só houver uma
+/// sessão com usuário, essa.
+/// </param>
 public record SessaoRemotaAgente(Guid SessaoId, string NomeTecnico, string Motivo, IReadOnlyList<ServidorIce> ServidoresIce,
-    bool Controle = false, bool NaoAssistido = false);
+    bool Controle = false, bool NaoAssistido = false, int? SessaoWindows = null);
+
+/// <summary>Sessão do Windows (console ou RDP) informada ao servidor para o técnico escolher (ADR-018, 4c).</summary>
+/// <param name="Id">ID da sessão no Windows.</param>
+/// <param name="Usuario">DOMINIO\nome; <c>null</c> na tela de login.</param>
+/// <param name="Tipo">Um de <see cref="TiposSessaoWindows"/>.</param>
+/// <param name="Estado">Um de <see cref="EstadosSessaoWindows"/>.</param>
+public record SessaoWindowsAgente(int Id, string? Usuario, string Tipo, string Estado);
+
+public static class TiposSessaoWindows
+{
+    /// <summary>A tela física do computador.</summary>
+    public const string Console = "CONSOLE";
+    /// <summary>Área de Trabalho Remota.</summary>
+    public const string Rdp = "RDP";
+}
+
+public static class EstadosSessaoWindows
+{
+    /// <summary>Com tela (alguém pode estar usando).</summary>
+    public const string Ativa = "ATIVA";
+    /// <summary>Usuário desconectado: a sessão existe, mas não há tela para transmitir nem quem responda.</summary>
+    public const string Desconectada = "DESCONECTADA";
+}
 
 /// <summary>
 /// Sinalização WebRTC repassada pelo servidor entre o agente e o navegador do técnico.
@@ -69,6 +96,9 @@ public static class LimitesSessaoRemota
 {
     /// <summary>Tempo para o usuário responder ao pedido; sem resposta, é negado.</summary>
     public const int SegundosAceite = 60;
+
+    /// <summary>Máximo de sessões do Windows informadas por computador.</summary>
+    public const int MaximoSessoesWindows = 64;
 
     public const int MaximoCaracteresMotivo = 500;
     public const int MaximoCaracteresNomeTecnico = 100;

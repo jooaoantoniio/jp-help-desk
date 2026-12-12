@@ -182,13 +182,12 @@ public sealed class AcessoRemoto(
                 return;
             }
 
-            var usuario = ambiente.SessaoAtiva();
-
-            // Tela de login (ninguém conectado): só sem pergunta — não há a quem perguntar — e só como SYSTEM, o único
-            // que vê a área de trabalho segura. A barra aparece na tela de login do mesmo jeito.
-            if (usuario is null && pedido.NaoAssistido && lancador.AlcancaTelaSegura && ambiente.SessaoConsole() is { } console)
+            var (usuario, recusa) = EscolherSessao(pedido);
+            if (recusa is not null)
             {
-                usuario = new SessaoUsuario(console, TelaDeLogin);
+                final = final with { Status = StatusSessaoAgente.Recusada, Mensagem = recusa };
+                logger.LogWarning("Acesso remoto {SessaoId} de {Tecnico} recusado: {Motivo}", pedido.SessaoId, pedido.NomeTecnico, recusa);
+                return;
             }
 
             if (usuario is null)
@@ -260,6 +259,62 @@ public sealed class AcessoRemoto(
         }
     }
 
+    public IReadOnlyList<SessaoWindowsAgente> Sessoes() => ambiente.Sessoes();
+
+    /// <summary>
+    /// Em que sessão do Windows abrir (ADR-018, 4c). Escolhida pelo técnico: precisa existir, estar com tela e ser
+    /// alcançável (outra sessão só como SYSTEM). Sem escolha: a tela física; sem ninguém nela, a única sessão com usuário,
+    /// se houver só uma. A tela de login (sem usuário) só no não assistido e só como SYSTEM.
+    /// </summary>
+    /// <returns>A sessão, ou o motivo da recusa; (null, null) = ninguém na tela.</returns>
+    internal (SessaoUsuario? Sessao, string? Recusa) EscolherSessao(SessaoRemotaAgente pedido)
+    {
+        var loginPermitido = pedido.NaoAssistido && lancador.AlcancaTelaSegura;
+        if (pedido.SessaoWindows is { } id)
+        {
+            var escolhida = ambiente.Sessoes().FirstOrDefault(s => s.Id == id);
+            if (escolhida is null)
+            {
+                return (null, $"A sessão {id} do Windows não existe mais neste computador. Atualize a lista e escolha de novo.");
+            }
+            if (escolhida.Estado != EstadosSessaoWindows.Ativa)
+            {
+                return (null, $"A sessão de {escolhida.Usuario ?? "ninguém"} está desconectada: não há tela para transmitir nem quem responda.");
+            }
+            if (!lancador.AlcancaSessao(id))
+            {
+                return (null, "Outra sessão do Windows só é alcançada com o agente instalado como serviço.");
+            }
+            if (escolhida.Usuario is null)
+            {
+                return loginPermitido
+                    ? (new SessaoUsuario(id, TelaDeLogin), null)
+                    : (null, "Nessa sessão ninguém está conectado (tela de login): só o acesso não assistido, com o agente instalado, a alcança.");
+            }
+            return (new SessaoUsuario(id, escolhida.Usuario), null);
+        }
+
+        if (ambiente.SessaoAtiva() is { } fisica)
+        {
+            return (fisica, null);
+        }
+
+        // Ninguém na tela física: com uma única sessão com usuário (ex.: servidor só com RDP), é ela.
+        var comUsuario = ambiente.Sessoes().Where(s => s.Usuario is not null && s.Estado == EstadosSessaoWindows.Ativa).ToList();
+        if (comUsuario.Count == 1 && lancador.AlcancaSessao(comUsuario[0].Id))
+        {
+            return (new SessaoUsuario(comUsuario[0].Id, comUsuario[0].Usuario!), null);
+        }
+
+        // Tela de login: sem pergunta — não há a quem perguntar — e só como SYSTEM, o único que vê a área de trabalho
+        // segura. A barra aparece na tela de login do mesmo jeito.
+        if (loginPermitido && ambiente.SessaoConsole() is { } console)
+        {
+            return (new SessaoUsuario(console, TelaDeLogin), null);
+        }
+        return comUsuario.Count > 1 ? (null, "Há mais de uma sessão do Windows com usuário: escolha qual acessar.") : (null, null);
+    }
+
     private async Task<AtualizacaoSessaoAgente> TransmitirAsync(
         SessaoRemotaAgente pedido, Sessao sessao, int sessaoWindows, ICanalSessoes canal, AtualizacaoSessaoAgente final, CancellationToken ct)
     {
@@ -282,7 +337,7 @@ public sealed class AcessoRemoto(
                 JsonHelper.Serializar(ParametrosTransmissao.Padrao(pedido.NomeTecnico, pedido.Controle, pedido.NaoAssistido)), ct);
 
             using var video = criarConexao(pedido);
-            var entrada = new EntradaSessao(pedido.Controle, tempo);
+            var entrada = new EntradaSessao(pedido.Controle, tempo) { Console = ambiente.SessaoConsole() == sessaoWindows };
             // Termina sozinho com a sessão (cancelamento ou pipe fechado).
             _ = pedido.Controle ? RepassarEntradaAsync(helper, entrada, pedido, ct) : Task.CompletedTask;
             video.EntradaRecebida += texto => ReceberEntrada(entrada, texto, pedido.SessaoId);
@@ -323,7 +378,8 @@ public sealed class AcessoRemoto(
                     ControleRetirado = true
                 }, ct);
             };
-            var bombear = BombearAsync(helper, video, aoRetirarControle, ct);
+            string? erroHelper = null;
+            var bombear = BombearAsync(helper, video, aoRetirarControle, erro => erroHelper = erro, ct);
             var limite = Task.Delay(LimiteConexao, tempo, ct);
             var primeira = await Task.WhenAny(conectada.Task, fechada.Task, bombear, limite);
             ct.ThrowIfCancellationRequested();
@@ -331,7 +387,7 @@ public sealed class AcessoRemoto(
             if (primeira != conectada.Task)
             {
                 return primeira == bombear
-                    ? FimPeloHelper(final, await bombear)
+                    ? FimPeloHelper(final, await bombear, erroHelper)
                     : final with
                     {
                         Status = StatusSessaoAgente.Falhou,
@@ -345,7 +401,7 @@ public sealed class AcessoRemoto(
             var fim = await Task.WhenAny(fechada.Task, bombear, Task.Delay(Timeout.InfiniteTimeSpan, tempo, ct));
             ct.ThrowIfCancellationRequested();
             return fim == bombear
-                ? FimPeloHelper(final, await bombear)
+                ? FimPeloHelper(final, await bombear, erroHelper)
                 : final with { Status = StatusSessaoAgente.Encerrada, Mensagem = "A conexão de vídeo foi encerrada pelo navegador." };
         }
         finally
@@ -354,12 +410,17 @@ public sealed class AcessoRemoto(
         }
     }
 
-    private static AtualizacaoSessaoAgente FimPeloHelper(AtualizacaoSessaoAgente final, FimHelper fim) => fim == FimHelper.Usuario
+    /// <param name="erroHelper">Último erro que o helper informou (ex.: sem Media Foundation): vira o motivo da falha.</param>
+    private static AtualizacaoSessaoAgente FimPeloHelper(AtualizacaoSessaoAgente final, FimHelper fim, string? erroHelper) => fim == FimHelper.Usuario
         ? final with { Status = StatusSessaoAgente.Encerrada, Mensagem = $"Encerrada por {final.UsuarioLocal ?? "usuário do computador"} na barra de acesso remoto." }
-        : final with { Status = StatusSessaoAgente.Falhou, Mensagem = "O processo de captura da tela terminou inesperadamente." };
+        : final with
+        {
+            Status = StatusSessaoAgente.Falhou,
+            Mensagem = erroHelper is null ? "O processo de captura da tela terminou inesperadamente." : Resumir(erroHelper)
+        };
 
     /// <summary>Quadros do helper → trilha de vídeo. Termina quando o helper sai ou o usuário encerra.</summary>
-    private async Task<FimHelper> BombearAsync(CanalMensagens helper, IConexaoVideo video, Action aoRetirarControle, CancellationToken ct)
+    private async Task<FimHelper> BombearAsync(CanalMensagens helper, IConexaoVideo video, Action aoRetirarControle, Action<string> aoErro, CancellationToken ct)
     {
         long? anterior = null;
         try
@@ -377,7 +438,9 @@ public sealed class AcessoRemoto(
                         aoRetirarControle();
                         break;
                     case TipoMensagem.Erro:
-                        logger.LogWarning("Helper: {Erro}", Encoding.UTF8.GetString(mensagem.Value.Conteudo));
+                        var erro = Encoding.UTF8.GetString(mensagem.Value.Conteudo);
+                        logger.LogWarning("Helper: {Erro}", erro);
+                        aoErro(erro);
                         break;
                     case TipoMensagem.QuadroVideo:
                         var quadro = QuadroVideo.Ler(mensagem.Value.Conteudo);
@@ -403,6 +466,8 @@ public sealed class AcessoRemoto(
             new BoundedChannelOptions(512) { SingleReader = true, FullMode = BoundedChannelFullMode.DropWrite });
         public int Descartadas;
         public long? UltimoCtrlAltDel;
+        /// <summary>A sessão é a da tela física (Ctrl+Alt+Del por SendSAS só vale nela).</summary>
+        public bool Console { get; init; } = true;
     }
 
     /// <summary>Canal de dados → fila. Sem controle (nunca pedido ou retirado pelo usuário), tudo é ignorado.</summary>
@@ -470,6 +535,13 @@ public sealed class AcessoRemoto(
             return;
         }
         entrada.UltimoCtrlAltDel = agora;
+
+        if (!entrada.Console)
+        {
+            logger.LogWarning("Acesso remoto {SessaoId}: Ctrl+Alt+Del de {Tecnico} ignorado (sessão de Área de Trabalho Remota: só vale na tela física).",
+                pedido.SessaoId, pedido.NomeTecnico);
+            return;
+        }
 
         if (!travaNaoAssistido.Liberado())
         {

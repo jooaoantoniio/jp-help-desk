@@ -65,6 +65,38 @@ public sealed partial class CapturaTela : ICapturaTela
         Iniciar();
     }
 
+    /// <summary>
+    /// Captura do monitor: DXGI; numa sessão de Área de Trabalho Remota em que o DXGI não funciona, GDI
+    /// (<see cref="CapturaGdi"/>, ADR-018 4c).
+    /// </summary>
+    public static ICapturaTela Abrir(int indiceMonitor)
+    {
+        if (CapturaGdi.SessaoRemota() && Monitores().Count == 0)
+        {
+            return new CapturaGdi(MonitorGdi(indiceMonitor));
+        }
+
+        try
+        {
+            return new CapturaTela(indiceMonitor);
+        }
+        catch (CapturaIndisponivelException) when (CapturaGdi.SessaoRemota())
+        {
+            return new CapturaGdi(MonitorGdi(indiceMonitor));
+        }
+    }
+
+    /// <summary>Monitores pelo DXGI; sem nenhum numa sessão remota, pela API de janelas.</summary>
+    public static List<MonitorSessao> MonitoresDaSessao()
+    {
+        var dxgi = Monitores();
+        return dxgi.Count == 0 && CapturaGdi.SessaoRemota() ? CapturaGdi.Monitores() : dxgi;
+    }
+
+    private static MonitorSessao MonitorGdi(int indice) =>
+        CapturaGdi.Monitores().FirstOrDefault(m => m.Indice == indice)
+        ?? throw new CapturaIndisponivelException($"Monitor {indice} não encontrado nesta sessão.");
+
     /// <summary>Monitores ligados à área de trabalho, na ordem usada por <see cref="CapturaTela(int)"/>.</summary>
     public static List<MonitorSessao> Monitores()
     {

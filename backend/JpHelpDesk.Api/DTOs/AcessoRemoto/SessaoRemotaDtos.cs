@@ -30,6 +30,13 @@ public class IniciarSessaoRemotaRequest
     /// local liberada; a barra com o nome do técnico aparece do mesmo jeito.
     /// </summary>
     public bool NaoAssistido { get; set; }
+
+    /// <summary>
+    /// Sessão do Windows a acessar (número informado pelo agente em sessoesWindows do dispositivo). Vazio: o agente
+    /// escolhe sozinho (a sessão do console, ou a única com usuário).
+    /// </summary>
+    [Range(1, int.MaxValue, ErrorMessage = "Sessão do Windows inválida.")]
+    public int? SessaoWindows { get; set; }
 }
 
 /// <summary>Sinalização WebRTC (do navegador para o agente, ou do agente para o navegador).</summary>
@@ -95,7 +102,7 @@ public record SessaoRemotaResponse(
 
 /// <summary>Mensagem "IniciarSessaoRemota" (espelha HelpDesk.Agent.Core.Contratos.SessaoRemotaAgente).</summary>
 public record SessaoParaAgente(Guid SessaoId, string NomeTecnico, string Motivo, IReadOnlyList<ServidorIceResponse> ServidoresIce, bool Controle,
-    bool NaoAssistido);
+    bool NaoAssistido, int? SessaoWindows = null);
 
 /// <summary>Mensagem "SinalSessaoRemota" (espelha HelpDesk.Agent.Core.Contratos.SinalSessaoRemota).</summary>
 public record SinalParaAgente(Guid SessaoId, string Tipo, string? Sdp, string? Candidato, string? SdpMid, int? SdpMLineIndex);

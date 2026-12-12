@@ -43,8 +43,9 @@ public sealed class TecnicoAcessoRemoto : IAsyncDisposable
         return tecnico;
     }
 
-    public Task<JsonElement> IniciarAsync(Guid dispositivoId, string motivo = "Chamado #7: tela azul", bool controle = false) =>
-        Conexao.InvokeAsync<JsonElement>("IniciarSessao", new { dispositivoId, motivo, controle });
+    public Task<JsonElement> IniciarAsync(Guid dispositivoId, string motivo = "Chamado #7: tela azul", bool controle = false,
+        int? sessaoWindows = null) =>
+        Conexao.InvokeAsync<JsonElement>("IniciarSessao", new { dispositivoId, motivo, controle, sessaoWindows });
 
     /// <summary>Espera uma atualização com o status (e devolve a última delas).</summary>
     public async Task<JsonElement> EsperarStatusAsync(string status)

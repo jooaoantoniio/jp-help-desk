@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using JpHelpDesk.Api.DTOs.Common;
+using JpHelpDesk.Api.Models;
 
 namespace JpHelpDesk.Api.DTOs.Agentes;
 
@@ -7,7 +8,7 @@ namespace JpHelpDesk.Api.DTOs.Agentes;
 /// Dados do computador informados pelo agente (no registro e a cada conexão, para refletir mudanças
 /// como troca de hostname ou atualização do Windows).
 /// </summary>
-public class IdentificacaoAgente
+public class IdentificacaoAgente : IValidatableObject
 {
     /// <example>SRV-ARQUIVOS01</example>
     [Required(ErrorMessage = "O hostname é obrigatório.")]
@@ -55,6 +56,63 @@ public class IdentificacaoAgente
     /// Agentes anteriores à Fase 4 (parte 4) não enviam: fica false.
     /// </summary>
     public bool AcessoNaoAssistido { get; set; }
+
+    /// <summary>
+    /// Sessões do Windows com tela (console e RDP), para o técnico escolher qual acessar. Agentes anteriores à
+    /// Fase 4 (parte 4c) não enviam: fica vazio e o agente escolhe sozinho.
+    /// </summary>
+    public List<SessaoWindowsAgente>? Sessoes { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Sessoes is null)
+        {
+            yield break;
+        }
+
+        if (Sessoes.Count > LimitesSessaoRemota.MaximoSessoesWindows)
+        {
+            yield return new ValidationResult(
+                $"Informe no máximo {LimitesSessaoRemota.MaximoSessoesWindows} sessões do Windows.", [nameof(Sessoes)]);
+            yield break;
+        }
+
+        foreach (var sessao in Sessoes)
+        {
+            if (sessao is null
+                || sessao.Id < 1
+                || sessao.Usuario is { Length: > 256 }
+                || sessao.Tipo is not (TiposSessaoWindows.Console or TiposSessaoWindows.Rdp)
+                || sessao.Estado is not (EstadosSessaoWindows.Ativa or EstadosSessaoWindows.Desconectada))
+            {
+                yield return new ValidationResult("Sessão do Windows inválida na identificação.", [nameof(Sessoes)]);
+                yield break;
+            }
+        }
+
+        if (Sessoes.Select(s => s.Id).Distinct().Count() != Sessoes.Count)
+        {
+            yield return new ValidationResult("Sessão do Windows repetida na identificação.", [nameof(Sessoes)]);
+        }
+    }
+}
+
+/// <summary>
+/// Sessão do Windows com tela (espelha HelpDesk.Agent.Core.Contratos.SessaoWindowsAgente). Id é o número da sessão
+/// no Windows (o mesmo de query session).
+/// </summary>
+public record SessaoWindowsAgente(int Id, string? Usuario, string Tipo, string Estado);
+
+public static class TiposSessaoWindows
+{
+    public const string Console = "CONSOLE";
+    public const string Rdp = "RDP";
+}
+
+public static class EstadosSessaoWindows
+{
+    public const string Ativa = "ATIVA";
+    public const string Desconectada = "DESCONECTADA";
 }
 
 /// <summary>

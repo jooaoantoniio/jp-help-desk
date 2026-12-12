@@ -181,6 +181,31 @@ public class AgenteRealTests(ApiFactory api)
         Assert.Equal("ENCERRADA", (await tecnico.EsperarStatusAsync("ENCERRADA")).GetProperty("status").GetString());
     }
 
+    [Fact]
+    public async Task Sessoes_do_Windows_do_agente_real_chegam_ao_servidor_mudancas_vao_no_heartbeat_e_a_escolha_volta()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api, heartbeatSegundos: 1);
+        agente.AcessoRemoto.SessoesWindows =
+        [
+            new SessaoWindowsAgente(1, @"EMPRESA\joao", TiposSessaoWindows.Console, EstadosSessaoWindows.Ativa)
+        ];
+        await agente.EsperarSituacaoAsync(SituacaoAgente.Conectado);
+        await Esperar.AteAsync(async () => (await agente.ObterComoEquipeAsync()).GetProperty("sessoesWindows").GetArrayLength() == 1);
+
+        // Alguém entrou por RDP: o agente percebe no heartbeat e informa de novo.
+        agente.AcessoRemoto.SessoesWindows =
+        [
+            .. agente.AcessoRemoto.SessoesWindows,
+            new SessaoWindowsAgente(2, @"EMPRESA\maria", TiposSessaoWindows.Rdp, EstadosSessaoWindows.Ativa)
+        ];
+        await Esperar.AteAsync(async () => (await agente.ObterComoEquipeAsync()).GetProperty("sessoesWindows").GetArrayLength() == 2);
+
+        await using var tecnico = await TecnicoAcessoRemoto.ConectarAsync(api, ApiFactory.Tecnico);
+        await tecnico.IniciarAsync(agente.Runtime.DispositivoId!.Value, "Sessão RDP da Maria", sessaoWindows: 2);
+        await Esperar.AteAsync(() => Task.FromResult(agente.AcessoRemoto.Pedido is not null));
+        Assert.Equal(2, agente.AcessoRemoto.Pedido!.SessaoWindows);
+    }
+
     // ---------- Terminal remoto (Fase 3) ----------
 
     [Fact]
@@ -545,7 +570,10 @@ public class AgenteRealTests(ApiFactory api)
         private ICanalSessoes? _canal;
 
         public SessaoRemotaAgente? Pedido { get; private set; }
+        public IReadOnlyList<SessaoWindowsAgente> SessoesWindows { get; set; } = [];
         public ConcurrentQueue<SinalSessaoRemota> Sinais { get; } = new();
+
+        public IReadOnlyList<SessaoWindowsAgente> Sessoes() => SessoesWindows;
         public ConcurrentQueue<Guid> Encerradas { get; } = new();
 
         public void Receber(SessaoRemotaAgente sessao, ICanalSessoes canal, CancellationToken conexao)

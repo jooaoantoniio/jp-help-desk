@@ -32,10 +32,10 @@ public class AcessoRemotoTests(ApiFactory api)
             Conexao.InvokeAsync("EnviarSinalSessaoRemota", new { sessaoId, tipo, sdp, candidato, sdpMid = "0", sdpMLineIndex = 0 });
     }
 
-    private async Task<AgenteEscutando> AgenteAsync()
+    private async Task<AgenteEscutando> AgenteAsync(object[]? sessoes = null)
     {
         var agente = await new AgenteDeTeste(api).RegistrarComTokenNovoAsync();
-        var conexao = await agente.ConectarComTerminalAsync(liberado: false);
+        var conexao = await agente.ConectarComTerminalAsync(liberado: false, sessoes: sessoes);
         var escutando = new AgenteEscutando { Agente = agente, Conexao = conexao };
         conexao.On<JsonElement>("IniciarSessaoRemota", p => escutando.Pedidos.Enqueue(p));
         conexao.On<JsonElement>("SinalSessaoRemota", s => escutando.Sinais.Enqueue(s));
@@ -314,6 +314,124 @@ public class AcessoRemotoTests(ApiFactory api)
         Assert.Equal(sessaoId, interrompida.GetProperty("id").GetGuid());
         Assert.Contains("computador caiu", interrompida.GetProperty("mensagem").GetString());
     }
+
+    // ---------- Sessões do Windows (Parte 4c) ----------
+
+    private static readonly object[] DuasSessoes =
+    [
+        new { id = 1, usuario = @"EMPRESA\joao", tipo = "CONSOLE", estado = "ATIVA" },
+        new { id = 3, usuario = @"EMPRESA\maria", tipo = "RDP", estado = "ATIVA" },
+        new { id = 4, usuario = @"EMPRESA\pedro", tipo = "RDP", estado = "DESCONECTADA" }
+    ];
+
+    [Fact]
+    public async Task Sessoes_do_Windows_informadas_pelo_agente_aparecem_no_dispositivo_e_somem_quando_ele_cai()
+    {
+        var a = await AgenteAsync(DuasSessoes);
+        await using var _ = a.Agente;
+
+        var sessoes = (await a.Agente.ObterComoEquipeAsync()).GetProperty("sessoesWindows").EnumerateArray().ToList();
+        Assert.Equal([1, 3, 4], sessoes.Select(s => s.GetProperty("id").GetInt32()));
+        Assert.Equal("RDP", sessoes[1].GetProperty("tipo").GetString());
+        Assert.Equal(@"EMPRESA\maria", sessoes[1].GetProperty("usuario").GetString());
+        Assert.Equal("DESCONECTADA", sessoes[2].GetProperty("estado").GetString());
+
+        // A lista muda (ex.: alguém entrou por RDP): a nova identificação substitui a anterior.
+        await a.Conexao.InvokeAsync("AtualizarIdentificacao", Identificacao(a.Agente, [DuasSessoes[0]]));
+        Assert.Single((await a.Agente.ObterComoEquipeAsync()).GetProperty("sessoesWindows").EnumerateArray());
+
+        await a.Conexao.StopAsync();
+        await Esperar.AteAsync(async () => !(await a.Agente.ObterComoEquipeAsync()).GetProperty("online").GetBoolean());
+        Assert.Empty((await a.Agente.ObterComoEquipeAsync()).GetProperty("sessoesWindows").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Identificacao_com_sessoes_invalidas_e_recusada()
+    {
+        var a = await AgenteAsync();
+        await using var _ = a.Agente;
+
+        object[][] invalidas =
+        [
+            [new { id = 0, usuario = "x", tipo = "CONSOLE", estado = "ATIVA" }],
+            [new { id = 2, usuario = "x", tipo = "SERVICO", estado = "ATIVA" }],
+            [new { id = 2, usuario = "x", tipo = "RDP", estado = "OCIOSA" }],
+            [new { id = 2, usuario = new string('u', 257), tipo = "RDP", estado = "ATIVA" }],
+            [DuasSessoes[1], DuasSessoes[1]],
+            [.. Enumerable.Range(1, 65).Select(i => (object)new { id = i, usuario = "x", tipo = "RDP", estado = "ATIVA" })]
+        ];
+        foreach (var sessoes in invalidas)
+        {
+            var erro = await Assert.ThrowsAsync<HubException>(() => a.Conexao.InvokeAsync("AtualizarIdentificacao", Identificacao(a.Agente, sessoes)));
+            Assert.Contains("Windows", erro.Message);
+        }
+
+        // Sem usuário (tela de login do console) e 64 sessões ainda valem.
+        await a.Conexao.InvokeAsync("AtualizarIdentificacao", Identificacao(a.Agente,
+            [new { id = 1, usuario = (string?)null, tipo = "CONSOLE", estado = "ATIVA" }]));
+        await a.Conexao.InvokeAsync("AtualizarIdentificacao", Identificacao(a.Agente,
+            [.. Enumerable.Range(1, 64).Select(i => (object)new { id = i, usuario = "x", tipo = "RDP", estado = "ATIVA" })]));
+        Assert.Equal(64, (await a.Agente.ObterComoEquipeAsync()).GetProperty("sessoesWindows").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Sessao_do_Windows_escolhida_chega_ao_agente_e_fica_na_auditoria()
+    {
+        var a = await AgenteAsync(DuasSessoes);
+        await using var _ = a.Agente;
+        await using var tecnico = await TecnicoAsync();
+
+        await tecnico.IniciarAsync(a.Agente.DispositivoId, sessaoWindows: 3);
+
+        await Esperar.AteAsync(() => Task.FromResult(!a.Pedidos.IsEmpty));
+        Assert.Equal(3, a.Pedidos.Single().GetProperty("sessaoWindows").GetInt32());
+        Assert.Contains(@"(sessão 3 do Windows, RDP, EMPRESA\maria)", Detalhes(await AuditoriaAsync(a.Agente), "SESSAO_REMOTA_SOLICITADA"));
+    }
+
+    [Fact]
+    public async Task Sem_escolha_o_agente_recebe_sessao_vazia_e_decide_sozinho()
+    {
+        var a = await AgenteAsync(DuasSessoes);
+        await using var _ = a.Agente;
+        await using var tecnico = await TecnicoAsync();
+
+        await tecnico.IniciarAsync(a.Agente.DispositivoId);
+
+        await Esperar.AteAsync(() => Task.FromResult(!a.Pedidos.IsEmpty));
+        Assert.Equal(JsonValueKind.Null, a.Pedidos.Single().GetProperty("sessaoWindows").ValueKind);
+        Assert.DoesNotContain("do Windows", Detalhes(await AuditoriaAsync(a.Agente), "SESSAO_REMOTA_SOLICITADA"));
+    }
+
+    [Fact]
+    public async Task Sessao_do_Windows_inexistente_ou_desconectada_e_recusada_sem_criar_sessao()
+    {
+        var a = await AgenteAsync(DuasSessoes);
+        await using var _ = a.Agente;
+        await using var tecnico = await TecnicoAsync();
+
+        var inexistente = await Assert.ThrowsAsync<HubException>(() => tecnico.IniciarAsync(a.Agente.DispositivoId, sessaoWindows: 9));
+        Assert.Contains("sessão 9 do Windows não existe mais", inexistente.Message);
+
+        var desconectada = await Assert.ThrowsAsync<HubException>(() => tecnico.IniciarAsync(a.Agente.DispositivoId, sessaoWindows: 4));
+        Assert.Contains(@"EMPRESA\pedro está desconectada", desconectada.Message);
+
+        var invalida = await Assert.ThrowsAsync<HubException>(() => tecnico.IniciarAsync(a.Agente.DispositivoId, sessaoWindows: 0));
+        Assert.Contains("Sessão do Windows inválida", invalida.Message);
+
+        Assert.True(a.Pedidos.IsEmpty);
+        Assert.Empty(await Historico(a.Agente));
+    }
+
+    private static object Identificacao(AgenteDeTeste agente, object[] sessoes) => new
+    {
+        hostname = agente.Hostname,
+        sistemaOperacional = "Microsoft Windows Server 2022 Datacenter",
+        versaoSistema = "10.0.20348",
+        tipoInstalacao = "Server Core",
+        arquitetura = "X64",
+        versaoAgente = "1.0.0-teste",
+        sessoes
+    };
 
     // ---------- TURN ----------
 

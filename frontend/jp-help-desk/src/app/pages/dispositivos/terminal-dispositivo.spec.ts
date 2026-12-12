@@ -41,6 +41,7 @@ describe('TerminalDispositivo', () => {
     impressaoDigitalChave: 'AB'.repeat(32),
     terminalRemotoHabilitado: true,
     acessoNaoAssistidoHabilitado: false,
+    sessoesWindows: [],
   };
 
   const comando: ComandoRemoto = {

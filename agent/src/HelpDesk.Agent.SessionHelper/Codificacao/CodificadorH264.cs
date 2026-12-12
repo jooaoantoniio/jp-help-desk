@@ -27,9 +27,31 @@ public sealed class CodificadorH264 : IDisposable
 
     private static readonly Lazy<bool> MediaFoundationIniciado = new(() =>
     {
-        var resultado = MediaFactory.MFStartup(useLightVersion: true);
-        return resultado.Success;
+        try
+        {
+            return MediaFactory.MFStartup(useLightVersion: true).Success;
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        {
+            return false; // mfplat.dll ausente: Windows Server sem o recurso, ou edição "N" sem o Media Feature Pack
+        }
     });
+
+    /// <summary>
+    /// O que fazer quando falta o Media Foundation (ADR-018, 4c: o recurso é exigido; não há vídeo alternativo).
+    /// </summary>
+    public static string MensagemSemMediaFoundation(bool windowsServer) => windowsServer
+        ? "Este Windows Server não tem o recurso Media Foundation, necessário para o vídeo do acesso remoto. Instale como " +
+          "administrador com \"Install-WindowsFeature Server-Media-Foundation\" e reinicie o computador."
+        : "Este Windows não tem o Media Foundation (edição \"N\"?), necessário para o vídeo do acesso remoto. Instale o " +
+          "\"Media Feature Pack\" em Configurações > Aplicativos > Recursos opcionais e reinicie o computador.";
+
+    /// <summary>Windows Server (InstallationType = "Server" ou "Server Core").</summary>
+    public static bool EhWindowsServer()
+    {
+        using var chave = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+        return (chave?.GetValue("InstallationType") as string)?.StartsWith("Server", StringComparison.OrdinalIgnoreCase) == true;
+    }
 
     private readonly IMFTransform _mft;
     private readonly ICodecAPI? _codecApi;
@@ -58,7 +80,7 @@ public sealed class CodificadorH264 : IDisposable
 
         if (!MediaFoundationIniciado.Value)
         {
-            throw new CodificadorIndisponivelException("O Media Foundation não iniciou neste Windows.");
+            throw new CodificadorIndisponivelException(MensagemSemMediaFoundation(EhWindowsServer()));
         }
 
         (_mft, NomeCodificador) = CriarMft();
@@ -260,8 +282,7 @@ public sealed class CodificadorH264 : IDisposable
             }
         }
 
-        throw new CodificadorIndisponivelException(
-            "Nenhum codificador H.264 do Media Foundation encontrado (no Windows Server, instale o recurso \"Media Foundation\").");
+        throw new CodificadorIndisponivelException("Nenhum codificador H.264 do Media Foundation encontrado. " + MensagemSemMediaFoundation(EhWindowsServer()));
     }
 
     private static string LerNome(IMFActivate ativador)

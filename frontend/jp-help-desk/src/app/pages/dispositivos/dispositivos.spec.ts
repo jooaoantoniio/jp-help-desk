@@ -26,6 +26,7 @@ describe('Dispositivos', () => {
     impressaoDigitalChave: 'a'.repeat(64),
     terminalRemotoHabilitado: false,
     acessoNaoAssistidoHabilitado: false,
+    sessoesWindows: [],
   };
   const offline: Dispositivo = { ...base, id: '22222222-2222-2222-2222-222222222222', hostname: 'PC-RECEPCAO', online: false, tipoInstalacao: 'Client' };
 

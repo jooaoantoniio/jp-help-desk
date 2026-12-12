@@ -279,8 +279,9 @@ tela, então a captura e a entrada precisam de um processo dentro da sessão do 
   - **Licença:** BSD-3 com uma "Additional Use Restriction" (cláusula sobre Israel/BDS). Ela foi lida e aceita
     conscientemente pelo responsável do projeto; registrar aqui é obrigatório para quem redistribuir o agente.
   - O pacote `SIPSorceryMedia.Encoders` está descontinuado. O vídeo usa o codificador **H.264 do próprio Windows**
-    (Media Foundation), e o VP8 em resolução reduzida fica como alternativa quando o Media Foundation não existir
-    (Windows Server sem "Desktop Experience"/Media Foundation).
+    (Media Foundation). ~~O VP8 em resolução reduzida fica como alternativa quando o Media Foundation não existir.~~
+    **Substituído pelo ADR-018 (4c):** não há VP8; o Media Foundation é exigido, e sem ele o técnico recebe como
+    instalar (`Install-WindowsFeature Server-Media-Foundation` no Windows Server, Media Feature Pack no Windows N).
   - O SIPSorcery aceita **qualquer certificado** em `turns:` (TURN sobre TLS). Por isso só usamos `turn:` (UDP/TCP).
     A mídia já é cifrada de ponta a ponta por DTLS-SRTP; o TURN só retransmite pacotes cifrados.
 - **Modelo de acesso: "aceite + barra sempre".**
@@ -616,3 +617,83 @@ blocos com commit próprio: **4a** não assistido, **4b** área de trabalho segu
     elevado. Uma rodada anterior, sem essa marca, registrou o pedido como aceito; a causa não foi determinada (o cursor
     estava sobre o "Não") e a rodada com a marca, que é a prova direta, passou.
   - No fim de cada rodada: desinstalado sem sobras, política e UAC de volta ao que eram, dispositivo revogado.
+
+**4c — Sessões do Windows e Windows Server (decisões técnicas):**
+- **Lista de sessões:** o agente lista as sessões com `WTSEnumerateSessionsW` (sem a 0; ativas, conectadas e
+  desconectadas; a do console mesmo sem usuário, que é a tela de login; as outras só com usuário). Cada uma vai com o
+  número no Windows, `DOMINIO\usuário`, tipo `CONSOLE` ou `RDP` e estado `ATIVA` ou `DESCONECTADA`. A lista segue na
+  identificação de cada conexão e de novo no heartbeat quando muda. São no máximo 64.
+- **No servidor, só em memória:** a lista fica em `ConexoesAgentes`, junto com o status online. É um dado do momento,
+  por isso não tem migração. Vale só a lista da conexão aberta e ela some quando a última conexão cai ou o dispositivo
+  é derrubado. A identificação recusa lista com mais de 64 itens, número < 1, tipo ou estado desconhecido, usuário
+  com mais de 256 caracteres ou sessão repetida. `DispositivoResponse.sessoesWindows` mostra a lista.
+- **Escolha:** `IniciarSessao` aceita `sessaoWindows`.
+  - O servidor confere que a sessão está na lista e está ativa, repassa o número ao agente e a auditoria registra
+    "(sessão N do Windows, RDP, usuário)".
+  - **O agente confere de novo**, porque a lista pode ter mudado. Ele recusa sessão que sumiu, sessão desconectada
+    (não há tela nem quem responda) e outra sessão quando não roda como SYSTEM.
+  - Sessão sem usuário só serve no não assistido como SYSTEM (tela de login, 4b).
+  - O aceite, o helper e a barra vão para a sessão escolhida.
+- **Sem escolha** (uma sessão só, ou agente antigo):
+  - vale a tela física com usuário;
+  - senão, a única sessão ativa com usuário (servidor só com RDP);
+  - senão, a tela de login (não assistido);
+  - com duas ou mais sessões com usuário e ninguém na tela física, o agente pede para escolher.
+- **Na tela:** a lista aparece só com duas ou mais sessões.
+  - As desconectadas ficam desabilitadas, com "(desconectada — sem tela)".
+  - Começa pela tela física com alguém, depois por outra sessão com alguém, por último pela tela de login.
+- **Ctrl+Alt+Del só no console:** o `SendSAS` age na tela física. Numa sessão RDP o pedido é ignorado e fica no log.
+  Quem está na sessão RDP usa Ctrl+Alt+End no próprio cliente.
+- **Captura GDI em sessão RDP:** a Duplicação da Área de Trabalho (DXGI) não existe em sessão remota. Quando a sessão é
+  remota (`SM_REMOTESESSION`) e o DXGI não lista monitores ou não abre, o helper usa `BitBlt` numa DIB de 32 bits,
+  desenha o cursor com `DrawIconEx` e só manda quadro quando a imagem muda. Os monitores vêm de `EnumDisplayMonitors`.
+  No console nada muda.
+- **Media Foundation obrigatório** (substitui a alternativa VP8 do ADR-015). Sem ele, o helper avisa com o que fazer e
+  a mensagem chega ao técnico como motivo da falha (antes era genérica):
+  - no Windows Server: `Install-WindowsFeature Server-Media-Foundation` e reiniciar;
+  - no Windows N/KN: o Media Feature Pack.
+  - A falta da DLL também cai nessa mensagem.
+
+**Limitações conhecidas (4c):**
+- **RDP não foi testado ao vivo:** abrir uma sessão RDP nesta máquina (loopback) desconectaria o console de quem a usa.
+  A escolha da sessão foi testada de ponta a ponta com sessões informadas pelo agente. A enumeração real e a captura
+  GDI real foram testadas no console. A primeira sessão RDP de verdade fica para o teste do instalador na parte 5.
+- A lista da tela é a do momento em que o detalhe foi aberto. Se mudou, o servidor ou o agente recusam com uma
+  mensagem para atualizar.
+- Captura GDI é mais lenta que a DXGI (cópia completa a cada quadro); serve para o suporte, não para vídeo.
+- Ctrl+Alt+Del não funciona em sessão RDP (limite do Windows: o SAS remoto é do cliente RDP).
+
+**Validação (4c):**
+- Agente:
+  - sessão RDP escolhida recebe pergunta, helper e usuário local;
+  - recusas sem perguntar (sessão que sumiu, desconectada ou fora do alcance sem SYSTEM);
+  - sessão sem usuário só no não assistido como SYSTEM;
+  - ordem de escolha sem pedido; duas sessões com usuário pedem escolha;
+  - Ctrl+Alt+Del ignorado em RDP;
+  - erro do helper (sem Media Foundation) vira a mensagem final;
+  - testes reais: `WTSEnumerateSessions` lista a sessão atual com o usuário; a captura GDI lista os mesmos monitores
+    do DXGI e captura a tela; no console continua o DXGI.
+- Backend:
+  - a lista aparece no dispositivo, é substituída na nova identificação e some quando o agente cai;
+  - identificação inválida é recusada (seis casos e os limites que ainda valem);
+  - a sessão escolhida chega ao agente e à auditoria; sem escolha, chega vazia;
+  - inexistente, desconectada ou inválida é recusada sem criar sessão;
+  - teste com o agente real: a sessão que entra depois chega no heartbeat e a escolha volta ao runtime;
+  - `ConexoesAgentes` só aceita a lista da conexão aberta e a limpa.
+- Frontend: sem lista com uma sessão; lista com desabilitada e console pré-escolhido; envio da escolhida; preferência
+  por sessão com usuário; botão desabilitado só com desconectadas.
+- Mutações:
+  - Pegas no agente: sem conferir o alcance, a desconectada ou a sessão sem usuário; Ctrl+Alt+Del sem conferir o
+    console; erro do helper ignorado; "única sessão" com mais de uma ou fora do alcance; mensagem de Server trocada.
+  - Pegas no backend: sem conferir a desconectada; sem repassar ao agente; limites de número, quantidade, usuário e
+    repetição; sem limpar ao desconectar; lista aceita de conexão que caiu. Esta última **passou na primeira rodada**:
+    o teste não tinha uma conexão antiga informando enquanto outra seguia aberta. O caso foi acrescentado e a mutação
+    agora é pega.
+  - Pegas no frontend: desconectada habilitada, sem preferência por sessão com usuário, escolha enviada com uma sessão
+    só, pedir sem sessão ativa.
+  - Uma equivalente sobreviveu: a guarda "offline não mostra sessões" em `DispositivoResponse`. `ConexoesAgentes` já
+    limpa a lista quando o dispositivo cai, então a guarda é só defesa extra.
+  - Uma mutação não compila, porque o compilador já obriga a conferência: tirar a checagem de nulo da sessão escolhida.
+- Achado no próprio teste de mutação: o script restaurava o arquivo com a data antiga, e o build incremental reusava o
+  binário mutante. Isso só afetava a rodada seguinte à última mutação. O script passou a atualizar a data, e as suítes
+  completas foram rodadas de novo depois.

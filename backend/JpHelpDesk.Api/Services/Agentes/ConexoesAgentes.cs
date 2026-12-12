@@ -1,3 +1,5 @@
+using JpHelpDesk.Api.DTOs.Agentes;
+
 namespace JpHelpDesk.Api.Services.Agentes;
 
 /// <summary>
@@ -12,6 +14,7 @@ namespace JpHelpDesk.Api.Services.Agentes;
 public class ConexoesAgentes
 {
     private readonly Dictionary<Guid, Dictionary<string, (Action Abortar, long Ordem)>> _conexoes = [];
+    private readonly Dictionary<Guid, IReadOnlyList<SessaoWindowsAgente>> _sessoes = [];
     private long _ordem;
     private readonly Lock _trava = new();
 
@@ -40,6 +43,7 @@ public class ConexoesAgentes
                 && doDispositivo.Count == 0)
             {
                 _conexoes.Remove(dispositivoId);
+                _sessoes.Remove(dispositivoId);
             }
         }
     }
@@ -84,6 +88,30 @@ public class ConexoesAgentes
         }
     }
 
+    /// <summary>
+    /// Guarda as sessões do Windows informadas pela conexão (Parte 4c). Só vale enquanto o dispositivo está
+    /// conectado: o dado é do momento, por isso fica em memória e não no banco.
+    /// </summary>
+    public void InformarSessoes(Guid dispositivoId, string conexaoId, IReadOnlyList<SessaoWindowsAgente> sessoes)
+    {
+        lock (_trava)
+        {
+            if (_conexoes.TryGetValue(dispositivoId, out var doDispositivo) && doDispositivo.ContainsKey(conexaoId))
+            {
+                _sessoes[dispositivoId] = [.. sessoes];
+            }
+        }
+    }
+
+    /// <summary>Sessões do Windows do dispositivo conectado (vazio se offline ou se o agente não informa).</summary>
+    public IReadOnlyList<SessaoWindowsAgente> SessoesDe(Guid dispositivoId)
+    {
+        lock (_trava)
+        {
+            return _sessoes.TryGetValue(dispositivoId, out var sessoes) ? sessoes : [];
+        }
+    }
+
     public IReadOnlyCollection<Guid> Online()
     {
         lock (_trava)
@@ -98,6 +126,7 @@ public class ConexoesAgentes
         Action[] abortar;
         lock (_trava)
         {
+            _sessoes.Remove(dispositivoId);
             if (!_conexoes.Remove(dispositivoId, out var doDispositivo))
             {
                 return 0;

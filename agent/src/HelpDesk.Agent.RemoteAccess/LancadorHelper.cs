@@ -28,6 +28,9 @@ public interface ILancadorHelper
     /// só quando o serviço roda como SYSTEM.
     /// </summary>
     bool AlcancaTelaSegura => false;
+
+    /// <summary>O helper pode ser aberto nessa sessão do Windows (outra que não a deste processo: só como SYSTEM).</summary>
+    bool AlcancaSessao(int sessaoId) => true;
 }
 
 /// <summary>
@@ -45,6 +48,8 @@ public interface ILancadorHelper
 public sealed partial class LancadorHelperWindows(string executavel) : ILancadorHelper
 {
     public const string Comando = "sessao-helper";
+
+    public bool AlcancaSessao(int sessaoId) => AlcancaTelaSegura || sessaoId == Process.GetCurrentProcess().SessionId;
 
     public bool AlcancaTelaSegura
     {

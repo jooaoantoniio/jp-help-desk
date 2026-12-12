@@ -5,6 +5,7 @@ using HelpDesk.Agent.RemoteAccess;
 using HelpDesk.Agent.SessionHelper;
 using HelpDesk.Agent.SessionHelper.Barra;
 using HelpDesk.Agent.SessionHelper.Captura;
+using HelpDesk.Agent.SessionHelper.Codificacao;
 using HelpDesk.Agent.SessionHelper.Entrada;
 using HelpDesk.Agent.SessionHelper.Ipc;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -29,10 +30,17 @@ public class AcessoRemotoTests
         public RespostaAceite Resposta { get; set; } = RespostaAceite.Permitido;
         public TaskCompletionSource? Segurar { get; set; }
         public List<string> Perguntas { get; } = [];
+        public List<int> SessoesPerguntadas { get; } = [];
 
         public int? Console { get; set; }
 
+        /// <summary>Sessões do Windows (4c). Vazio: só a do console, como o padrão da interface.</summary>
+        public List<SessaoWindowsAgente>? Lista { get; set; }
+
         public SessaoUsuario? SessaoAtiva() => Sessao;
+
+        public IReadOnlyList<SessaoWindowsAgente> Sessoes() => Lista
+            ?? (Sessao is { } s ? [new SessaoWindowsAgente(s.SessaoId, s.Usuario, TiposSessaoWindows.Console, EstadosSessaoWindows.Ativa)] : []);
 
         public int? SessaoConsole() => Sessao?.SessaoId ?? Console;
 
@@ -41,6 +49,7 @@ public class AcessoRemotoTests
             lock (Perguntas)
             {
                 Perguntas.Add(mensagem);
+                SessoesPerguntadas.Add(sessaoId);
             }
             if (Segurar is not null)
             {
@@ -93,6 +102,9 @@ public class AcessoRemotoTests
         public int? SessaoIniciada;
         public bool TelaSegura { get; set; }
         public bool AlcancaTelaSegura => TelaSegura;
+        public HashSet<int>? Alcancaveis { get; set; }
+        public bool AlcancaSessao(int sessaoId) => Alcancaveis?.Contains(sessaoId) ?? true;
+        public string? ErroCodificador { get; set; }
         public volatile bool BarraAberta;
         public BarraFalsa? Barra;
         public OpcoesBarra? OpcoesBarra;
@@ -107,7 +119,7 @@ public class AcessoRemotoTests
             var recursos = new RecursosHelper(
                 () => [new MonitorSessao(0, @"\\.\DISPLAY1", 0, 0, 64, 48, true)],
                 _ => new CapturaFalsa(),
-                (_, _, _, _) => new CodificadorFalso(Chaves),
+                (_, _, _, _) => ErroCodificador is null ? new CodificadorFalso(Chaves) : throw new CodificadorIndisponivelException(ErroCodificador),
                 (opcoes, aoEncerrar, aoRetirarControle) =>
                 {
                     BarraAberta = true;
@@ -519,9 +531,10 @@ public class AcessoRemotoTests
 
     private static readonly SessaoRemotaAgente PedidoControle = Pedido with { SessaoId = Guid.NewGuid(), Controle = true };
 
-    private static async Task<Cenario> AtivaAsync(SessaoRemotaAgente pedido)
+    private static async Task<Cenario> AtivaAsync(SessaoRemotaAgente pedido, Action<Cenario>? preparar = null)
     {
         var c = new Cenario();
+        preparar?.Invoke(c);
         c.Receber(pedido);
         await Esperar.AteAsync(() => c.Canal.Sinais.Any(s => s.Tipo == TiposSinal.Oferta), Limite);
         c.Video.Conectar();
@@ -708,6 +721,161 @@ public class AcessoRemotoTests
     {
         Assert.Equal(esperado, AcessoRemoto.Duracao90kHz(anterior, atual));
     }
+    // ---------- Escolha da sessão do Windows (4c) ----------
+
+    private static readonly List<SessaoWindowsAgente> TresSessoes =
+    [
+        new(1, @"EMPRESA\joao", TiposSessaoWindows.Console, EstadosSessaoWindows.Ativa),
+        new(3, @"EMPRESA\maria", TiposSessaoWindows.Rdp, EstadosSessaoWindows.Ativa),
+        new(4, @"EMPRESA\pedro", TiposSessaoWindows.Rdp, EstadosSessaoWindows.Desconectada)
+    ];
+
+    [Fact]
+    public async Task Sessao_RDP_escolhida_recebe_a_pergunta_o_helper_e_fica_como_usuario_local()
+    {
+        var c = new Cenario();
+        c.Ambiente.Lista = TresSessoes;
+
+        c.Receber(Pedido with { SessaoWindows = 3 });
+        await Esperar.AteAsync(() => c.Canal.Sinais.Any(s => s.Tipo == TiposSinal.Oferta), Limite);
+
+        Assert.Equal([3], c.Ambiente.SessoesPerguntadas);
+        Assert.Equal(3, c.Lancador.SessaoIniciada);
+        Assert.Equal(@"EMPRESA\maria", c.Canal.Atualizacoes.Last().UsuarioLocal);
+
+        c.Acesso.Encerrar(Pedido.SessaoId);
+        await c.FinalAsync();
+    }
+
+    [Theory]
+    [InlineData(9, "sessão 9 do Windows não existe mais")]
+    [InlineData(4, @"EMPRESA\pedro está desconectada")]
+    public async Task Sessao_escolhida_que_sumiu_ou_desconectou_e_recusada_sem_perguntar(int sessao, string mensagem)
+    {
+        var c = new Cenario();
+        c.Ambiente.Lista = TresSessoes;
+
+        c.Receber(Pedido with { SessaoWindows = sessao });
+        var final = await c.FinalAsync();
+
+        Assert.Equal([StatusSessaoAgente.Recusada], c.Canal.Status);
+        Assert.Contains(mensagem, final.Mensagem);
+        Assert.Empty(c.Ambiente.Perguntas);
+        Assert.Equal(0, c.Lancador.Iniciados);
+    }
+
+    [Fact]
+    public async Task Outra_sessao_sem_o_agente_como_servico_e_recusada()
+    {
+        var c = new Cenario();
+        c.Ambiente.Lista = TresSessoes;
+        c.Lancador.Alcancaveis = [1]; // modo console: só a própria sessão
+
+        c.Receber(Pedido with { SessaoWindows = 3 });
+        var final = await c.FinalAsync();
+
+        Assert.Contains("instalado como serviço", final.Mensagem);
+        Assert.Empty(c.Ambiente.Perguntas);
+        Assert.Equal(0, c.Lancador.Iniciados);
+    }
+
+    [Fact]
+    public async Task Sessao_escolhida_sem_usuario_so_vale_no_nao_assistido_como_SYSTEM()
+    {
+        var semUsuario = new List<SessaoWindowsAgente> { new(1, null, TiposSessaoWindows.Console, EstadosSessaoWindows.Ativa) };
+
+        var assistido = new Cenario();
+        assistido.Ambiente.Lista = semUsuario;
+        assistido.Lancador.TelaSegura = true;
+        assistido.Receber(Pedido with { SessaoWindows = 1 });
+        Assert.Contains("tela de login", (await assistido.FinalAsync()).Mensagem);
+        Assert.Equal(0, assistido.Lancador.Iniciados);
+
+        var naoAssistido = new Cenario();
+        naoAssistido.Ambiente.Lista = semUsuario;
+        naoAssistido.Lancador.TelaSegura = true;
+        naoAssistido.Trava.Liberada = true;
+        var pedido = Pedido with { SessaoWindows = 1, NaoAssistido = true };
+        naoAssistido.Receber(pedido);
+        await Esperar.AteAsync(() => naoAssistido.Canal.Sinais.Any(s => s.Tipo == TiposSinal.Oferta), Limite);
+        Assert.Equal(1, naoAssistido.Lancador.SessaoIniciada);
+        Assert.Equal(AcessoRemoto.TelaDeLogin, naoAssistido.Canal.Atualizacoes.Last().UsuarioLocal);
+        naoAssistido.Acesso.Encerrar(pedido.SessaoId);
+        await naoAssistido.FinalAsync();
+    }
+
+    [Fact]
+    public void Sem_escolha_vale_a_tela_fisica_depois_a_unica_sessao_com_usuario()
+    {
+        var c = new Cenario();
+        c.Ambiente.Lista = TresSessoes;
+        Assert.Equal((new SessaoUsuario(1, @"EMPRESA\joao"), null), c.Acesso.EscolherSessao(Pedido));
+
+        // Servidor só com RDP: ninguém na tela física e uma sessão ativa com usuário.
+        c.Ambiente.Sessao = null;
+        c.Ambiente.Lista = [new(1, null, TiposSessaoWindows.Console, EstadosSessaoWindows.Ativa), TresSessoes[1], TresSessoes[2]];
+        Assert.Equal((new SessaoUsuario(3, @"EMPRESA\maria"), null), c.Acesso.EscolherSessao(Pedido));
+
+        // Fora do alcance (modo console), não serve.
+        c.Lancador.Alcancaveis = [1];
+        Assert.Equal((null, null), c.Acesso.EscolherSessao(Pedido));
+    }
+
+    [Fact]
+    public async Task Sem_escolha_e_com_duas_sessoes_com_usuario_pede_para_escolher()
+    {
+        var c = new Cenario();
+        c.Ambiente.Sessao = null;
+        c.Ambiente.Lista = [TresSessoes[1], new(5, @"EMPRESA\ana", TiposSessaoWindows.Rdp, EstadosSessaoWindows.Ativa)];
+
+        c.Receber();
+        var final = await c.FinalAsync();
+
+        Assert.Equal(StatusSessaoAgente.Recusada, final.Status);
+        Assert.Contains("escolha qual acessar", final.Mensagem);
+        Assert.Equal(0, c.Lancador.Iniciados);
+    }
+
+    [Fact]
+    public async Task Ctrl_Alt_Del_numa_sessao_RDP_e_ignorado_e_fica_no_log()
+    {
+        var pedido = PedidoControle with { SessaoWindows = 3 };
+        var c = await AtivaAsync(pedido, c => c.Ambiente.Lista = TresSessoes);
+        c.Trava.Liberada = true;
+
+        c.Video.Entrada("""{"t":"cad"}""");
+        c.Video.Entrada("""{"t":"k","c":"KeyA","d":true}""");
+
+        await Esperar.AteAsync(() => c.Lancador.Injetor!.Aplicados.Count == 1, Limite);
+        Assert.Equal(0, c.CtrlAltDel.Enviados);
+        Assert.Contains(c.Log.Mensagens, m => m.Texto.Contains("Ctrl+Alt+Del") && m.Texto.Contains("Área de Trabalho Remota"));
+
+        c.Acesso.Encerrar(pedido.SessaoId);
+        await c.FinalAsync();
+    }
+
+    [Fact]
+    public async Task Erro_do_helper_vira_a_mensagem_da_falha()
+    {
+        var c = new Cenario();
+        c.Lancador.ErroCodificador = CodificadorH264.MensagemSemMediaFoundation(windowsServer: true);
+
+        c.Receber();
+        var final = await c.FinalAsync();
+
+        Assert.Equal(StatusSessaoAgente.Falhou, final.Status);
+        Assert.Contains("Install-WindowsFeature Server-Media-Foundation", final.Mensagem);
+    }
+
+    [Fact]
+    public void Sem_Media_Foundation_a_mensagem_diz_como_instalar_no_servidor_e_no_cliente()
+    {
+        Assert.Contains("Install-WindowsFeature Server-Media-Foundation", CodificadorH264.MensagemSemMediaFoundation(windowsServer: true));
+        var cliente = CodificadorH264.MensagemSemMediaFoundation(windowsServer: false);
+        Assert.Contains("Media Feature Pack", cliente);
+        Assert.DoesNotContain("Install-WindowsFeature", cliente);
+    }
+
 }
 
 [CollectionDefinition(nameof(AcessoRemotoTests), DisableParallelization = true)]

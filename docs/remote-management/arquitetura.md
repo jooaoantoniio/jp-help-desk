@@ -341,11 +341,14 @@ sequenceDiagram
     actor Usuario as Usuário da máquina
     participant Helper as Helper (sessão do usuário)
 
-    Tecnico->>Web: motivo + "Ver" ou "Ver e controlar" (+ "Sem pedir licença") + "Pedir acesso"
+    Agente->>HubA: identificação com as sessões do Windows (de novo no heartbeat se mudarem)
+    Note over HubA: lista só em memória, da conexão aberta
+    Tecnico->>Web: motivo + "Ver" ou "Ver e controlar" (+ "Sem pedir licença") (+ sessão, se houver 2 ou mais) + "Pedir acesso"
     Web->>HubT: IniciarSessao (JWT em ?access_token, só neste hub)
-    Note over HubT: online, uma sessão por vez, audita SOLICITADA,<br/>credenciais TURN temporárias; não assistido só com a<br/>permissão do técnico e a trava do computador
-    HubT->>HubA: IniciarSessaoRemota (nome do técnico, motivo, controle, não assistido, ICE)
+    Note over HubT: online, uma sessão por vez, audita SOLICITADA,<br/>credenciais TURN temporárias; não assistido só com a<br/>permissão do técnico e a trava do computador;<br/>sessão escolhida existe e está ativa
+    HubT->>HubA: IniciarSessaoRemota (nome do técnico, motivo, controle, não assistido, sessão do Windows, ICE)
     HubA->>Agente: IniciarSessaoRemota
+    Note over Agente: confere a sessão de novo (existe, ativa, alcançável)
     alt Não assistido
         Note over Agente: confere a própria trava local de novo; sem pergunta
     else Assistido
@@ -376,7 +379,8 @@ sequenceDiagram
 ```
 
 O servidor só repassa sinais: a mídia e o mouse/teclado não passam pela API. Regras e limitações: ADR-016 (vídeo,
-aceite, barra) e ADR-017 (mouse, teclado e cursor).
+aceite, barra), ADR-017 (mouse, teclado e cursor) e ADR-018 (não assistido, área de trabalho segura, sessões do Windows
+e Windows Server).
 
 ### 6. Revogação
 
@@ -394,8 +398,8 @@ seguinte responde 403. Tudo vai para a auditoria.
 | `HelpDesk.Agent.Installer` | Instalador EXE: copia arquivos, grava configuração, registra o serviço automático | 1 |
 | `HelpDesk.Agent.Inventory` | Coleta de inventário: WMI (`System.Management`), sessões WTS, programas pelo registro, rede, volumes | 2 |
 | `HelpDesk.Agent.Diagnostics` | Execução do terminal remoto: processo PowerShell/CMD num Job Object (`KILL_ON_JOB_CLOSE`), saída decodificada pela code page OEM. A orquestração (trava local, limites, lotes) fica em `TerminalRemoto`, no Communication | 3 |
-| `HelpDesk.Agent.SessionHelper` | Processo na sessão do usuário, iniciado como `JpHelpDesk.Agent.exe sessao-helper <pipe>` (mesmo binário): captura DXGI com o cursor desenhado, H.264 pelo Media Foundation, Named Pipe protegido (ACL do usuário, instância única, PID conferido) e, com controle, `SendInput` por scancode (ADR-017). Não acessa a rede (ADR-015) | 4 |
-| `HelpDesk.Agent.RemoteAccess` | No serviço: pedido de aceite (`WTSSendMessage`), início do helper na sessão do usuário, conexão WebRTC (SIPSorcery) com o navegador e repasse dos quadros H.264 do helper. O helper ganha a barra visível (Win32) na parte 2 (ADR-016); com controle, o canal de dados "entrada" é aberto pelo agente e cada mensagem é conferida e limitada antes de ir ao helper (ADR-017) | 4 |
+| `HelpDesk.Agent.SessionHelper` | Processo na sessão do usuário, iniciado como `JpHelpDesk.Agent.exe sessao-helper <pipe>` (mesmo binário): captura DXGI com o cursor desenhado (GDI em sessão RDP), seguindo a área de trabalho de entrada (tela de login, UAC), H.264 pelo Media Foundation (obrigatório; sem ele, a mensagem diz como instalar), Named Pipe protegido (ACL do usuário, instância única, PID conferido) e, com controle, `SendInput` por scancode (ADR-017). Não acessa a rede (ADR-015) | 4 |
+| `HelpDesk.Agent.RemoteAccess` | No serviço: lista das sessões (`WTSEnumerateSessions`) e escolha da sessão, pedido de aceite (`WTSSendMessage`), início do helper na sessão escolhida, Ctrl+Alt+Del (`SendSAS`, só no console), conexão WebRTC (SIPSorcery) com o navegador e repasse dos quadros H.264 do helper. O helper ganha a barra visível (Win32) na parte 2 (ADR-016); com controle, o canal de dados "entrada" é aberto pelo agente e cada mensagem é conferida e limitada antes de ir ao helper (ADR-017) | 4 |
 
 Os projetos das fases futuras só serão criados quando houver funcionalidade real para eles
 (regra "não criar funcionalidades simuladas").
@@ -415,3 +419,8 @@ Decisão: agente em **.NET 10, publicação self-contained win-x64** (e win-arm6
 runtime instalado na máquina gerenciada. Server Core é detectado pelo valor
 `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\InstallationType` (`Client`, `Server`, `Server Core`)
 e exibido no painel; o serviço principal não depende de interface gráfica, então funciona igual nos dois.
+
+O **acesso remoto** precisa do Media Foundation para o H.264 (ADR-018, 4c). No Windows Server ele é um recurso à parte:
+`Install-WindowsFeature Server-Media-Foundation` e reiniciar. Nas edições N/KN do Windows, o Media Feature Pack. Sem
+ele, o técnico recebe essa instrução como motivo da falha; o resto do agente funciona normalmente. Em sessão de Área de
+Trabalho Remota a captura usa GDI (o DXGI não existe lá).

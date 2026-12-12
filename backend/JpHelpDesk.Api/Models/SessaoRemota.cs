@@ -68,6 +68,9 @@ public static class LimitesSessaoRemota
     public const int MaximoCaracteresSdp = 32 * 1024;
     public const int MaximoCaracteresCandidato = 1024;
 
+    /// <summary>Sessões do Windows aceitas na identificação do agente (Parte 4c).</summary>
+    public const int MaximoSessoesWindows = 64;
+
     /// <summary>Tempo que o usuário tem para responder ao pedido (o agente nega sozinho depois disso).</summary>
     public const int SegundosAceite = 60;
 

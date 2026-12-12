@@ -87,6 +87,8 @@ public sealed class AgenteRuntime(
     /// <summary>Último estado da trava do terminal informado ao servidor (reenvia a identificação se mudar).</summary>
     private bool _terminalInformado;
     private bool _naoAssistidoInformado;
+    /// <summary>Última lista de sessões do Windows informada (reenvia a identificação se mudar: login, logoff, RDP).</summary>
+    private string _sessoesInformadas = string.Empty;
 
     public SituacaoAgente Situacao { get; private set; } = SituacaoAgente.Iniciando;
     public Guid? DispositivoId { get; private set; }
@@ -363,7 +365,8 @@ public sealed class AgenteRuntime(
                 proximoHeartbeat = tempo.GetUtcNow() + intervaloHeartbeat;
 
                 // Trava alterada na máquina ("terminal-remoto" / "acesso-nao-assistido" habilitar/desabilitar): o painel acompanha.
-                if (terminal.Liberado() != _terminalInformado || travaNaoAssistido.Liberado() != _naoAssistidoInformado)
+                if (terminal.Liberado() != _terminalInformado || travaNaoAssistido.Liberado() != _naoAssistidoInformado
+                    || Resumo(SessoesWindows()) != _sessoesInformadas)
                 {
                     await InformarIdentificacaoAsync(conexao, ct);
                 }
@@ -441,8 +444,10 @@ public sealed class AgenteRuntime(
     {
         var liberado = terminal.Liberado();
         var naoAssistido = travaNaoAssistido.Liberado();
+        var sessoes = SessoesWindows();
         await InvocarAsync(conexao, ProtocoloAgente.MetodosHub.AtualizarIdentificacao,
-            sistema.Obter() with { TerminalRemoto = liberado, AcessoNaoAssistido = naoAssistido }, ct);
+            sistema.Obter() with { TerminalRemoto = liberado, AcessoNaoAssistido = naoAssistido, Sessoes = sessoes }, ct);
+        _sessoesInformadas = Resumo(sessoes);
         if (liberado != _terminalInformado || ConexoesEstabelecidas == 1)
         {
             logger.LogInformation("Terminal remoto {Estado} neste computador.", liberado ? "liberado" : "não liberado");
@@ -456,6 +461,23 @@ public sealed class AgenteRuntime(
         _terminalInformado = liberado;
         _naoAssistidoInformado = naoAssistido;
     }
+
+    /// <summary>Sessões do Windows agora (falha na consulta = lista vazia: o servidor escolhe a tela física).</summary>
+    private IReadOnlyList<SessaoWindowsAgente> SessoesWindows()
+    {
+        try
+        {
+            return [.. acessoRemoto.Sessoes().Take(LimitesSessaoRemota.MaximoSessoesWindows)];
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning("Não foi possível listar as sessões do Windows: {Erro}", e.Message);
+            return [];
+        }
+    }
+
+    private static string Resumo(IReadOnlyList<SessaoWindowsAgente> sessoes) =>
+        string.Join(";", sessoes.Select(s => $"{s.Id}|{s.Usuario}|{s.Tipo}|{s.Estado}"));
 
     private async Task EncerrarVidaConexaoAsync()
     {

@@ -31,6 +31,7 @@ describe('AcessoRemotoDispositivo', () => {
     impressaoDigitalChave: 'AB'.repeat(32),
     terminalRemotoHabilitado: false,
     acessoNaoAssistidoHabilitado: false,
+    sessoesWindows: [],
   };
 
   let hub: HubFalso;
@@ -193,7 +194,7 @@ describe('AcessoRemotoDispositivo', () => {
 
     it('pede com controle e manda mouse, roda e teclado sobre a imagem', async () => {
       const { fixture, canal, video } = await sessaoComControle();
-      expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Chamado #9', controle: true, naoAssistido: false });
+      expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Chamado #9', controle: true, naoAssistido: false, sessaoWindows: null });
       expect(el(fixture, 'situacao')!.textContent).toContain('Você está controlando');
       expect(el(fixture, 'dica-controle')).not.toBeNull();
       expect(video.getAttribute('tabindex')).toBe('0');
@@ -283,10 +284,80 @@ describe('AcessoRemotoDispositivo', () => {
       TestBed.tick();
 
       const video = prepararVideo(fixture);
-      expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Chamado #9', controle: false, naoAssistido: false });
+      expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Chamado #9', controle: false, naoAssistido: false, sessaoWindows: null });
       expect(el(fixture, 'situacao')!.textContent).toContain('Você está vendo a tela');
       expect(tecla(video, 'keydown', 'KeyA').defaultPrevented).toBe(false);
       expect(el(fixture, 'dica-controle')).toBeNull();
+    });
+  });
+
+  describe('sessão do Windows (4c)', () => {
+    const tres: Dispositivo = {
+      ...dispositivo,
+      sessoesWindows: [
+        { id: 1, usuario: 'EMPRESA\\joao', tipo: 'CONSOLE', estado: 'ATIVA' },
+        { id: 3, usuario: 'EMPRESA\\maria', tipo: 'RDP', estado: 'ATIVA' },
+        { id: 4, usuario: 'EMPRESA\\pedro', tipo: 'RDP', estado: 'DESCONECTADA' },
+      ],
+    };
+
+    async function pedirCom(d: Dispositivo, escolher?: string) {
+      const fixture = criar(d);
+      http.expectOne((r) => r.url === historicoUrl).flush(pagina([]));
+      digitarMotivo(fixture, 'Chamado #9');
+      if (escolher !== undefined) {
+        const lista = el(fixture, 'sessao-windows') as HTMLSelectElement;
+        lista.value = escolher;
+        lista.dispatchEvent(new Event('change'));
+        TestBed.tick();
+      }
+      el(fixture, 'pedir')!.click();
+      await fixture.whenStable();
+      return fixture;
+    }
+
+    it('com uma sessão só não há escolha: o agente decide', async () => {
+      const fixture = await pedirCom({ ...dispositivo, sessoesWindows: [tres.sessoesWindows[0]] });
+      expect(el(fixture, 'sessao-windows')).toBeNull();
+      expect(hub.chamadas[0].args[0]).toEqual(expect.objectContaining({ sessaoWindows: null }));
+    });
+
+    it('lista as sessões, desabilita a desconectada e começa pela tela física', () => {
+      const fixture = criar(tres);
+      http.expectOne((r) => r.url === historicoUrl).flush(pagina([]));
+      TestBed.tick();
+
+      const lista = el(fixture, 'sessao-windows') as HTMLSelectElement;
+      const opcoes = [...lista.options];
+      expect(opcoes.map((o) => o.textContent!.trim())).toEqual([
+        'EMPRESA\\joao — tela física, sessão 1',
+        'EMPRESA\\maria — Área de Trabalho Remota, sessão 3',
+        'EMPRESA\\pedro — Área de Trabalho Remota, sessão 4 (desconectada — sem tela)',
+      ]);
+      expect(opcoes.map((o) => o.disabled)).toEqual([false, false, true]);
+      expect(lista.value).toBe('1');
+    });
+
+    it('manda a sessão escolhida', async () => {
+      await pedirCom(tres, '3');
+      expect(hub.chamadas[0].args[0]).toEqual({
+        dispositivoId: 'd1', motivo: 'Chamado #9', controle: false, naoAssistido: false, sessaoWindows: 3,
+      });
+    });
+
+    it('sem escolha, prefere uma sessão com alguém à tela de login', async () => {
+      await pedirCom({
+        ...dispositivo,
+        sessoesWindows: [{ id: 1, usuario: null, tipo: 'CONSOLE', estado: 'ATIVA' }, tres.sessoesWindows[1]],
+      });
+      expect(hub.chamadas[0].args[0]).toEqual(expect.objectContaining({ sessaoWindows: 3 }));
+    });
+
+    it('só desconectadas: não dá para pedir', () => {
+      const fixture = criar({ ...dispositivo, sessoesWindows: [tres.sessoesWindows[2], { ...tres.sessoesWindows[2], id: 5 }] });
+      http.expectOne((r) => r.url === historicoUrl).flush(pagina([]));
+      digitarMotivo(fixture, 'Chamado #9');
+      expect((el(fixture, 'pedir') as HTMLButtonElement).disabled).toBe(true);
     });
   });
 
@@ -334,7 +405,7 @@ describe('AcessoRemotoDispositivo', () => {
       el(fixture, 'pedir')!.click();
       await fixture.whenStable();
       TestBed.tick();
-      expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Servidor de arquivos', controle: true, naoAssistido: true });
+      expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Servidor de arquivos', controle: true, naoAssistido: true, sessaoWindows: null });
 
       hub.emitir('SessaoAtualizada', sessaoRemota('CONECTANDO', { modo: 'NAO_ASSISTIDO', controle: true }));
       TestBed.tick();
@@ -350,7 +421,7 @@ describe('AcessoRemotoDispositivo', () => {
 
       el(fixture, 'pedir')!.click();
       await fixture.whenStable();
-      expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Chamado #9', controle: false, naoAssistido: false });
+      expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Chamado #9', controle: false, naoAssistido: false, sessaoWindows: null });
     });
   });
 

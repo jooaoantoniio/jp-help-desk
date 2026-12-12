@@ -29,4 +29,7 @@ public interface IAcessoRemoto
 
     /// <summary>Espera a sessão em andamento terminar (queda do canal, parada do serviço, testes).</summary>
     Task AguardarAsync();
+
+    /// <summary>Sessões do Windows que o técnico pode escolher (ADR-018, 4c). Informadas ao servidor com a identificação.</summary>
+    IReadOnlyList<SessaoWindowsAgente> Sessoes() => [];
 }

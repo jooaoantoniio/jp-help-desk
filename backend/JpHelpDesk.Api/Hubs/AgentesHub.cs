@@ -86,6 +86,7 @@ public class AgentesHub(
 
         AgenteService.AplicarIdentificacao(dispositivo, dados);
         await dispositivos.SalvarAlteracoesAsync(Context.ConnectionAborted);
+        conexoes.InformarSessoes(id, Context.ConnectionId, dados.Sessoes ?? []);
     }
 
     /// <summary>Logs remotos: o agente envia avisos e erros; o log completo fica no arquivo local.</summary>

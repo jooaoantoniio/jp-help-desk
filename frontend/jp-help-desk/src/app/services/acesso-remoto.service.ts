@@ -88,14 +88,17 @@ export class SessaoAcessoRemoto {
     private readonly token: () => string,
   ) {}
 
-  async iniciar(dispositivoId: string, motivo: string, controle = false, naoAssistido = false): Promise<void> {
+  /** @param sessaoWindows Sessão do Windows escolhida (4c); null = o agente escolhe (console ou a única com usuário). */
+  async iniciar(dispositivoId: string, motivo: string, controle = false, naoAssistido = false, sessaoWindows: number | null = null): Promise<void> {
     this.erro.set(null);
     this.video.set(null);
     this.sessao.set(null);
     this.etapa.set('abrindo');
     try {
       const hub = await this.garantirHub();
-      const iniciada = await hub.invoke<SessaoRemotaIniciada>('IniciarSessao', { dispositivoId, motivo: motivo.trim(), controle, naoAssistido });
+      const iniciada = await hub.invoke<SessaoRemotaIniciada>('IniciarSessao', {
+        dispositivoId, motivo: motivo.trim(), controle, naoAssistido, sessaoWindows,
+      });
       this.peer = this.novoPeer(iniciada);
       this.aplicarAtualizacao(iniciada.sessao);
     } catch (e) {

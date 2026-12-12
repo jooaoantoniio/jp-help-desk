@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using HelpDesk.Agent.Core.Contratos;
 
 namespace HelpDesk.Agent.RemoteAccess;
 
@@ -26,6 +27,11 @@ public interface IAmbienteSessao
     /// </summary>
     int? SessaoConsole() => SessaoAtiva()?.SessaoId;
 
+    /// <summary>Sessões que o técnico pode escolher (ADR-018, 4c): console e RDP, com usuário ou a tela de login do console.</summary>
+    IReadOnlyList<SessaoWindowsAgente> Sessoes() => SessaoAtiva() is { } s
+        ? [new SessaoWindowsAgente(s.SessaoId, s.Usuario, TiposSessaoWindows.Console, EstadosSessaoWindows.Ativa)]
+        : [];
+
     /// <summary>Mostra "Permitir/Negar" na sessão e espera a resposta (no máximo <paramref name="limite"/>).</summary>
     Task<RespostaAceite> PerguntarAsync(int sessaoId, string titulo, string mensagem, TimeSpan limite, CancellationToken ct);
 }
@@ -36,8 +42,7 @@ public interface IAmbienteSessao
 /// com tempo limite: sem resposta, vale como "Negar".
 /// </summary>
 /// <remarks>
-/// O botão padrão é "Não" (Enter ou Esc não permitem por engano). Sessões remotas (RDP) e várias sessões ficam para a
-/// parte 4c da Fase 4.
+/// O botão padrão é "Não" (Enter ou Esc não permitem por engano). Várias sessões (console e RDP): <see cref="Sessoes"/>; o técnico escolhe (ADR-018, 4c).
 /// </remarks>
 public sealed partial class AmbienteSessaoWindows : IAmbienteSessao
 {
@@ -63,6 +68,51 @@ public sealed partial class AmbienteSessaoWindows : IAmbienteSessao
     {
         var sessao = WTSGetActiveConsoleSessionId();
         return sessao == SemSessao ? null : (int)sessao;
+    }
+
+    /// <summary>
+    /// <c>WTSEnumerateSessions</c>: fica de fora a sessão 0 (serviços), as que estão só escutando (o "RDP-Tcp" do
+    /// servidor) e as desconectadas sem usuário. O console sem usuário entra como tela de login.
+    /// </summary>
+    public IReadOnlyList<SessaoWindowsAgente> Sessoes()
+    {
+        if (!WTSEnumerateSessionsW(0, 0, 1, out var buffer, out var quantidade))
+        {
+            throw new InvalidOperationException($"Não foi possível listar as sessões do Windows (erro {Marshal.GetLastPInvokeError()}).");
+        }
+
+        var console = SessaoConsole();
+        var lista = new List<SessaoWindowsAgente>();
+        try
+        {
+            var tamanho = Marshal.SizeOf<InfoSessao>();
+            for (var i = 0; i < quantidade; i++)
+            {
+                var info = Marshal.PtrToStructure<InfoSessao>(buffer + i * tamanho);
+                if (info.Id == 0 || info.Estado is not (WtsAtiva or WtsConectada or WtsDesconectada))
+                {
+                    continue;
+                }
+
+                var nome = Consultar((uint)info.Id, WtsUserName);
+                var dominio = Consultar((uint)info.Id, WtsDomainName);
+                string? usuario = string.IsNullOrEmpty(nome) ? null : string.IsNullOrEmpty(dominio) ? nome : $@"{dominio}\{nome}";
+                var ehConsole = info.Id == console;
+                if (usuario is null && !ehConsole)
+                {
+                    continue; // tela de login de uma conexão RDP ainda sem usuário, ou sobra desconectada
+                }
+
+                lista.Add(new SessaoWindowsAgente(info.Id, usuario, ehConsole ? TiposSessaoWindows.Console : TiposSessaoWindows.Rdp,
+                    info.Estado == WtsDesconectada ? EstadosSessaoWindows.Desconectada : EstadosSessaoWindows.Ativa));
+            }
+        }
+        finally
+        {
+            WTSFreeMemory(buffer);
+        }
+
+        return [.. lista.OrderByDescending(s => s.Tipo == TiposSessaoWindows.Console).ThenBy(s => s.Id)];
     }
 
     public Task<RespostaAceite> PerguntarAsync(int sessaoId, string titulo, string mensagem, TimeSpan limite, CancellationToken ct) =>
@@ -100,6 +150,15 @@ public sealed partial class AmbienteSessaoWindows : IAmbienteSessao
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct InfoSessao
+    {
+        public int Id;
+        public nint NomeEstacao;
+        public int Estado;
+    }
+
+    private const int WtsAtiva = 0, WtsConectada = 1, WtsDesconectada = 4;
     private const uint SemSessao = 0xFFFF_FFFF;
     private const int WtsUserName = 5, WtsDomainName = 7;
     private const uint MbYesNo = 0x4, MbIconQuestion = 0x20, MbDefButton2 = 0x100, MbTopmost = 0x40000, MbSetForeground = 0x10000;
@@ -114,6 +173,10 @@ public sealed partial class AmbienteSessaoWindows : IAmbienteSessao
 
     [LibraryImport("wtsapi32.dll")]
     private static partial void WTSFreeMemory(nint memoria);
+
+    [LibraryImport("wtsapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool WTSEnumerateSessionsW(nint servidor, uint reservado, uint versao, out nint buffer, out int quantidade);
 
     [LibraryImport("wtsapi32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]

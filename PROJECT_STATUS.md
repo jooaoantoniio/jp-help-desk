@@ -19,7 +19,7 @@ Entrega em 5 partes, cada uma testada e com commit próprio:
 | 3 | Mouse, teclado e cursor: o técnico escolhe "Ver" ou "Ver e controlar" no pedido; a barra ganha "Só ver" | **Feita** — testes com `SendInput`, canal de dados, pipe e helper reais; teste real no Edge (cursor real, digitação numa janela de teste, "Só ver") |
 | 4a | Acesso não assistido: trava local `ACESSO_NAO_ASSISTIDO=1` + permissão por técnico (ADMIN concede; retirar encerra a sessão) | **Feita** — testes com o agente real; teste real no Edge (sem diálogo, barra "NÃO ASSISTIDO", retirada da permissão derrubando a sessão) |
 | 4b | Área de trabalho segura: tela de login, UAC, Ctrl+Alt+Del (política SAS só com a trava), janelas de administrador | **Feita** — instalado como serviço: helper como SYSTEM, barra também na área segura, digitação numa janela de administrador, UAC respondido "Não" pelo controle remoto, Ctrl+Alt+Del e volta com Esc |
-| 4c | Várias sessões (técnico escolhe), sessões RDP, Windows Server (Media Foundation exigido) | Pendente |
+| 4c | Várias sessões (técnico escolhe), sessões RDP, Windows Server (Media Foundation exigido) | **Feita** — sessões reais listadas pelo agente, escolha de ponta a ponta com o agente real, captura GDI real (alternativa para RDP), mensagem do Media Foundation até o técnico. RDP ao vivo não testado aqui (desconectaria o console; fica para a parte 5) |
 | 5 | coturn, CI com relay, instalador, teste de aceite instalado | Pendente |
 
 ## Fase 3 — Terminal remoto (**aceita** em 2026-12-10; Fase 4 liberada)
@@ -191,8 +191,8 @@ o token em texto puro no log do MSI (entrega pela tabela Registry) — corrigido
 
 1. ~~Declarar a Fase 2 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-09.
 2. ~~Declarar a Fase 3 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-10 (commit 1ee3332).
-3. Fase 4 — Acesso remoto (WebRTC): partes 1, 2, 3, 4a e 4b feitas; a próxima é a 4c
-   (escolha da sessão do Windows e Windows Server).
+3. Fase 4 — Acesso remoto (WebRTC): partes 1 a 4 (4a, 4b, 4c) feitas; falta a parte 5 (coturn, CI com relay,
+   instalador e teste de aceite instalado).
 
 ## Próximas fases (cada uma depende do aceite da anterior)
 

@@ -12,7 +12,7 @@ Arquitetura e decisões: [docs/remote-management](../docs/remote-management/).
 | `src/HelpDesk.Agent.Core` | Configuração e validação do servidor, chave CNG não exportável, estado, ACL da pasta de dados, dados do Windows, contratos |
 | `src/HelpDesk.Agent.Inventory` | Coleta de inventário: WMI (`System.Management`), sessões WTS, programas pelas chaves `Uninstall` do registro (nunca `Win32_Product`), rede, volumes |
 | `src/HelpDesk.Agent.Diagnostics` | Execução do terminal remoto: PowerShell/CMD num Job Object (encerra o processo e os filhos), saída pela code page OEM |
-| `src/HelpDesk.Agent.SessionHelper` | Acesso remoto (Fase 4, em andamento): processo na sessão do usuário com captura DXGI, codificação H.264 (Media Foundation) e Named Pipe protegido com o serviço |
+| `src/HelpDesk.Agent.SessionHelper` | Acesso remoto (Fase 4, em andamento): processo na sessão do usuário com captura DXGI (GDI em sessão RDP), codificação H.264 (Media Foundation) e Named Pipe protegido com o serviço |
 | `src/HelpDesk.Agent.Communication` | Cliente HTTPS (registro, desafio-resposta, envio do inventário), `AgenteRuntime` (WSS/SignalR, heartbeat, reconexão, revogação, quando enviar o inventário), logs remotos, `TerminalRemoto` (trava local, limites, saída em lotes) |
 | `src/HelpDesk.Agent.Service` | Windows Service (`JpHelpDeskAgent`), log em arquivo e Event Log; comandos do instalador (`validar`, `configurar`, `remover-dados`), `terminal-remoto`, `acesso-nao-assistido` e `sessao-helper` (uso interno do serviço) |
 | `installer/msi`, `installer/bundle` | Instalador WiX 7: MSI (serviço, recuperação, Event Log) e EXE (Burn) com tela em pt-BR |
@@ -64,7 +64,7 @@ Os comandos rodam como **SYSTEM**:
 Cada comando fica no Event Log (Application, fonte "JP Help Desk Agent") e no log local, com id, shell e texto no
 início e status no fim. Regras e limitações: [ADR-014](../docs/remote-management/decisoes.md).
 
-## Acesso remoto (Fase 4, em andamento: assistido, não assistido e área de trabalho segura prontos)
+## Acesso remoto (Fase 4, em andamento: assistido, não assistido, área de trabalho segura e sessões prontos)
 
 O serviço roda na sessão 0, que não tem tela. Para ver e controlar a tela do usuário, o serviço inicia o próprio
 executável na sessão do usuário: `JpHelpDesk.Agent.exe sessao-helper <pipe>`. Esse processo captura a tela, codifica
@@ -105,6 +105,16 @@ Com a trava liberada, e só com ela:
 - o técnico alcança a **tela de login** quando ninguém está conectado (agente instalado);
 - o botão **Ctrl+Alt+Del** funciona. O instalador e o comando ligam a política do Windows `SoftwareSASGeneration`
   (serviços) junto com a trava e a desligam com ela e na desinstalação.
+
+**Várias sessões do Windows** (servidor com Área de Trabalho Remota, usuário desconectado): o agente informa as
+sessões ao servidor, e a tela mostra a lista quando há duas ou mais. As sessões desconectadas aparecem desabilitadas,
+porque não têm tela. O aceite, o helper e a barra vão para a sessão escolhida. Outra sessão que não a do próprio
+processo só é alcançada com o agente instalado (SYSTEM). O Ctrl+Alt+Del só vale na tela física. Em sessão RDP a
+captura usa GDI, porque a Duplicação da Área de Trabalho não existe lá.
+
+**Media Foundation é obrigatório** para o vídeo. No Windows Server:
+`Install-WindowsFeature Server-Media-Foundation` e reiniciar. Nas edições N/KN do Windows: Media Feature Pack. Sem
+ele, o técnico recebe essa instrução como motivo da falha; o resto do agente funciona.
 
 Modelo de acesso (aceite do usuário ou trava local + permissão, barra sempre visível) e detalhes técnicos:
 [ADR-015 a ADR-018](../docs/remote-management/decisoes.md).

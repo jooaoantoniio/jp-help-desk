@@ -39,7 +39,7 @@ public class DispositivoService(
     {
         var online = conexoes.Online();
         var pagina = await dispositivos.ListarAsync(query, online, cancellationToken);
-        return pagina.Map(d => DispositivoResponse.FromEntity(d, online.Contains(d.Id)));
+        return pagina.Map(d => DispositivoResponse.FromEntity(d, online.Contains(d.Id), conexoes.SessoesDe(d.Id)));
     }
 
     public async Task<ResumoDispositivosResponse> ObterResumoAsync(CancellationToken cancellationToken)
@@ -53,7 +53,7 @@ public class DispositivoService(
     public async Task<DispositivoResponse> ObterPorIdAsync(Guid id, CancellationToken cancellationToken)
     {
         var dispositivo = await ObterEntidadeAsync(id, cancellationToken);
-        return DispositivoResponse.FromEntity(dispositivo, conexoes.EstaOnline(id));
+        return DispositivoResponse.FromEntity(dispositivo, conexoes.EstaOnline(id), conexoes.SessoesDe(id));
     }
 
     public async Task RevogarAsync(Guid id, string? ip, CancellationToken cancellationToken)
