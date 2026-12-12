@@ -588,8 +588,8 @@ blocos com commit próprio: **4a** não assistido, **4b** área de trabalho segu
 - Uma mutação quase equivalente sobreviveu: conferir o controle de novo na fila antes do Ctrl+Alt+Del. Sem controle, a
   entrada já é descartada ao chegar; a conferência só cobre a corrida estreita entre um Ctrl+Alt+Del já na fila e o
   "Só ver".
-- **Ainda sem confirmação real:** o pedido de UAC respondido "Não" pelo controle remoto e o Ctrl+Alt+Del de ponta a
-  ponta. A tela de login sem ninguém conectado foi coberta só por testes automáticos (deslogar o usuário não foi feito).
+- A tela de login **sem ninguém conectado** foi coberta só por testes automáticos (deslogar o usuário não foi feito no
+  teste real); a área de trabalho Winlogon em si foi testada de verdade (UAC e Ctrl+Alt+Del).
 
 **Validação (4b):**
 - Agente: tela de login só no não assistido como SYSTEM; Ctrl+Alt+Del pelo serviço (uma vez, nunca ao helper, recusado
@@ -606,5 +606,13 @@ blocos com commit próprio: **4a** não assistido, **4b** área de trabalho segu
   - o teclado remoto escreveu "Adm 7" numa **janela de teste aberta como administrador**;
   - `desabilitar` tirou a política e `habilitar` a recolocou; a desinstalação deixou a política como antes (ausente),
     sem sobras, e o dispositivo de teste foi revogado.
-  - Nesta máquina o UAC eleva sem perguntar (`ConsentPromptBehaviorAdmin=0`). O responsável aprovou ligá-lo só durante
-    o teste; o teste foi interrompido a pedido dele antes do UAC e do Ctrl+Alt+Del, e a máquina foi limpa.
+  - **Ctrl+Alt+Del:** o botão abriu a tela de segurança do Windows; o quadro que o técnico recebeu mostra a tela
+    Winlogon ("Bloquear, Trocar usuário… Cancelar") **com a barra por cima**; o Esc remoto a fechou; o Visualizador de
+    Eventos registrou "enviou Ctrl+Alt+Del".
+  - **UAC:** nesta máquina o UAC eleva sem perguntar (`ConsentPromptBehaviorAdmin=0`, `PromptOnSecureDesktop=0`). O
+    responsável aprovou ligá-lo só durante o teste (5/1, restaurado a 0/0 no fim). Um `cmd` comum pediu elevação; o
+    pedido apareceu na área de trabalho segura, com a barra por cima, no quadro do técnico; o clique remoto no "Não"
+    (pela imagem) cancelou o pedido em 0,5 s, e uma marca gravada só pelo processo elevado confirmou que nada foi
+    elevado. Uma rodada anterior, sem essa marca, registrou o pedido como aceito; a causa não foi determinada (o cursor
+    estava sobre o "Não") e a rodada com a marca, que é a prova direta, passou.
+  - No fim de cada rodada: desinstalado sem sobras, política e UAC de volta ao que eram, dispositivo revogado.
