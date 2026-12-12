@@ -85,7 +85,9 @@ describe('TerminalDispositivo', () => {
 
     http.expectOne('/api/auth/me').flush(opcoes.me ?? usuario);
     TestBed.tick();
-    http.match(ehHistorico).forEach((r) => r.flush(pagina(opcoes.historico ?? [])));
+    // Se o /me revogou a permissão, o rxResource cancela o pedido do histórico feito com a sessão salva:
+    // só responde os que continuam abertos.
+    http.match(ehHistorico).filter((r) => !r.cancelled).forEach((r) => r.flush(pagina(opcoes.historico ?? [])));
     await fixture.whenStable();
     fixture.detectChanges();
     return { fixture, http, html: fixture.nativeElement as HTMLElement };
@@ -117,9 +119,10 @@ describe('TerminalDispositivo', () => {
   });
 
   it('usa a permissão atual da API, não a do login (revogada depois)', async () => {
-    const { html } = await abrir({ me: { ...tecnico, terminalRemoto: false } });
+    const { html, http } = await abrir({ me: { ...tecnico, terminalRemoto: false } });
 
     expect(html.querySelector('[data-testid=sem-permissao]')).not.toBeNull();
+    http.expectNone(ehHistorico); // nenhum pedido novo de histórico depois da revogação
   });
 
   it('ADMIN sem a permissão vê o histórico mas não executa', async () => {

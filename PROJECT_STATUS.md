@@ -170,8 +170,6 @@ o token em texto puro no log do MSI (entrega pela tabela Registry) — corrigido
   - não há limite de frequência para pedidos: depois de uma recusa, o técnico pode pedir de novo na hora (tudo fica na
     auditoria);
   - sem TURN configurado, só funciona na mesma rede.
-- `npm audit`: 2 alertas só de desenvolvimento (vite dentro do `@angular/build`: 1 alto, 1 baixo). A correção exige
-  atualizar o `@angular/build`. Aguarda decisão. O alerta do `zod` foi corrigido por `npm audit fix` (4.6.5 → 4.6.7).
 - A primeira tentativa do teste com reinício falhou: no boot, o `JpHelpDesk.Agent.exe` não existia mais (o agente
   tinha rodado e encerrado normalmente; o Defender não detectou nada). A causa provável é uma exclusão agendada para
   o boot deixada por uma rodada anterior do teste de aceite. Não foi comprovada, porque os logs daquela rodada já
