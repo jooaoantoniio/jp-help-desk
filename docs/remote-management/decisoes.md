@@ -800,3 +800,45 @@ O Docker não está instalado nesta máquina, então o relay só pode ser provad
 - Agente: 361 testes (3 ignorados localmente: os 2 do relay, que rodam no CI, e 1 anterior). Backend: 172. Frontend:
   138 (sem mudança).
 - Aceite instalado: 0 falhas na rodada completa com o código da barra original.
+
+## ADR-020 — Recursos RMM (Fase 5): plano e decisões (2026-12-12)
+
+**Contexto:** a Fase 4 foi aceita em 2026-12-12. A especificação da Fase 5 pede:
+- processos;
+- serviços;
+- transferência de arquivos;
+- alertas;
+- monitoramento contínuo;
+- histórico;
+- auditoria.
+
+As regras gerais continuam: nada de execução irrestrita, nada de acesso oculto, nenhum banco paralelo, nenhuma
+duplicação do HelpDesk.
+
+**Decisões (aprovadas pelo responsável do projeto, todas as opções recomendadas):**
+1. **Processos e serviços.** Ver a lista é permitido a quem já vê o dispositivo. Agir exige duas coisas, no mesmo
+   modelo do Terminal (ADR-014):
+   - a **permissão própria "Gerenciamento remoto"** por pessoa (o ADMIN concede);
+   - a **trava local `GERENCIAMENTO_REMOTO=1`** no instalador (desligada por padrão; o servidor não liga).
+
+   "Agir" quer dizer encerrar um processo ou iniciar, parar e reiniciar um serviço. A permissão é separada da do
+   Terminal para que seja possível liberar, por exemplo, reiniciar um serviço sem liberar comandos.
+2. **Transferência de arquivos pela API.**
+   - Blocos pelo canal já autenticado do agente, nos dois sentidos, até 100 MB.
+   - O servidor **não guarda** o arquivo; registra nome, caminho, tamanho e SHA-256 na auditoria.
+   - Exige permissão por pessoa e a trava local `TRANSFERENCIA_ARQUIVOS=1`.
+3. **Alertas.** As regras disparam em quatro casos: máquina offline; CPU, RAM ou disco acima do limite por um tempo;
+   serviço monitorado parado. O alerta aparece no painel e **abre um chamado** no HelpDesk, ligado ao dispositivo,
+   em vez de uma fila paralela. Quando a situação normaliza, o alerta é resolvido e isso entra no histórico do
+   chamado. Não há e-mail, para evitar custo e mais um segredo.
+4. **Monitoramento contínuo.** O agente envia CPU, RAM e disco a cada 1 minuto. As amostras ficam 30 dias e depois
+   são apagadas automaticamente.
+
+**Entrega em partes**, cada uma testada e com commit próprio:
+- **5a:** processos e serviços.
+- **5b:** transferência de arquivos.
+- **5c:** monitoramento contínuo e histórico (métricas, gráfico, retenção).
+- **5d:** alertas e chamados automáticos.
+- **5e:** auditoria (tela com filtros cobrindo os novos eventos) e teste de aceite com o agente instalado.
+
+Os detalhes de cada parte entram neste ADR quando ela for feita.
