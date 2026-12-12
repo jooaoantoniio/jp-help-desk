@@ -886,3 +886,64 @@ continuava visível ao trocar de lista.
 
 **Limitação:** iniciar e parar um serviço de verdade exige o agente como SYSTEM; isso entra no teste de aceite
 instalado (5e), com um serviço inofensivo escolhido junto com o responsável.
+
+### Parte 5b — Transferência de arquivos (2026-12-12)
+
+**Como funciona:**
+- **Mesmo canal da 5a.** O servidor manda `PedidoArquivo` com um `PedidoId` e o agente responde por
+  `ResponderArquivo`. Operações: `LISTAR_PASTA`, `ABRIR_LEITURA`, `LER_BLOCO`, `ABRIR_ESCRITA`, `ESCREVER_BLOCO`,
+  `CONCLUIR_ESCRITA` e `CANCELAR`.
+- **Blocos de 256 KB, puxados pelo servidor.** O servidor só pede (ou manda) o próximo bloco depois de entregar o
+  anterior. Assim a velocidade se ajusta sozinha à mais lenta das pontas, e o servidor guarda no máximo um bloco na
+  memória. Em base64 no JSON do SignalR, 256 KB viram cerca de 350 KB, abaixo do limite de 512 KB do hub dos
+  agentes. Nada é gravado no disco do servidor.
+- **Integridade:** as duas pontas calculam o SHA-256 enquanto os blocos passam. No download, o agente manda o SHA
+  com o último bloco. No envio, o servidor manda o SHA dele no `CONCLUIR_ESCRITA` e o agente só dá o nome final ao
+  arquivo se o tamanho e o SHA conferem.
+- **Endpoints:** `GET api/dispositivos/{id}/arquivos?caminho=` (lista; sem caminho, as unidades);
+  `POST .../arquivos/download` (caminho + motivo; resposta com `Content-Length` e `filename*`);
+  `POST .../arquivos/envio?pasta&nome&motivo` (corpo `application/octet-stream`). Acima de 100 MB → 413.
+  Se a cópia falha no meio do download, a conexão é abortada, para o navegador não guardar um arquivo truncado.
+- **nginx:** um `location` próprio para download e envio, com `client_max_body_size 101m` e
+  `proxy_request_buffering off` / `proxy_buffering off`. Sem isso o nginx gravaria o arquivo inteiro num arquivo
+  temporário antes de repassar.
+- **Autorização:** permissão "Transferência de arquivos" da pessoa (negação auditada) → motivo para enviar e baixar
+  → dispositivo ativo → trava `TRANSFERENCIA_ARQUIVOS=1` informada pelo agente → online. O agente confere a trava
+  de novo em cada pedido. Se a trava for desligada no meio de uma transferência, ela é encerrada e o parcial é
+  apagado.
+- **Proteções no agente (`ArquivosWindows`):**
+  - Aceita só caminhos locais `X:\`. Recusa UNC, `\\?\`, `\\.\`, fluxos alternativos (`:`), curingas, `.` e `..`,
+    nomes terminados em ponto ou espaço, caracteres de controle e caminhos com mais de 1024 caracteres.
+  - Pastas protegidas: os dados do agente, `System32\config`, `ProgramData\Microsoft\Crypto` e
+    `System32\Microsoft\Protect` (nem leitura nem gravação); `%windir%` e a pasta de instalação do agente (só
+    leitura). A regra vale para o caminho pedido **e** para o caminho real lido do handle aberto
+    (`GetFinalPathNameByHandleW`). Uma junção que aponte para uma pasta protegida é recusada.
+  - O envio grava em `.{guid}.jphd-parcial` na mesma pasta e só no fim renomeia, sem sobrescrever. Se já existe um
+    arquivo com o nome, a resposta é 409. Nomes reservados (`CON`, `NUL`, `COM1`...) são recusados, e o espaço livre
+    é conferido antes.
+  - A leitura abre o arquivo compartilhando leitura, gravação e exclusão, para copiar arquivos em uso (logs).
+  - No máximo 2 transferências abertas. Uma transferência parada por 2 minutos, ou cuja conexão caiu, é fechada e o
+    parcial é apagado. Um bloco fora de ordem também encerra a transferência.
+- **Auditoria:** `ARQUIVO_BAIXADO` e `ARQUIVO_ENVIADO` com caminho, tamanho e SHA-256; `TRANSFERENCIA_FALHOU` (com
+  "interrompido em X de Y bytes" quando cai no meio); `TRANSFERENCIA_NEGADA`;
+  `PERMISSAO_TRANSFERENCIA_CONCEDIDA/REVOGADA`. Caminho, tamanho e SHA vêm primeiro no detalhe, porque o detalhe é
+  cortado em 1000 caracteres.
+- **Instalador:** caixa "Transferência de arquivos" no bundle e propriedade `TRANSFERENCIA_ARQUIVOS`. Com quatro
+  travas, o comando de configuração passou de 255 caracteres, o máximo do campo `Target` de uma ação customizada
+  (ICE03). Os argumentos das travas foram para uma propriedade separada (`ArgumentosTravas`).
+- **Tela:** aba "Arquivos" no detalhe do dispositivo, com trilha de pastas, "Ir para", filtro, baixar e enviar com
+  confirmação e motivo, barra de progresso e a mensagem de erro do agente.
+
+**Testes:** agente 452 (3 pulados), incluindo 31 testes reais no disco (junção com `mklink /J`, arquivo em uso,
+corrida no `Concluir`, arquivo esparso acima de 100 MB recusado); backend 212 (17 de `ArquivosTests` e 2 com o agente
+real e um disco em memória, porque o CI do backend roda no Linux); frontend 164. E2E no navegador com o agente de
+desenvolvimento: envio de 100 MB em 2,5 s e download em 1,9 s com o SHA-256 conferido, nada parcial sobrando,
+arquivo existente não sobrescrito, pasta de dados do agente e junção para ela recusadas, baixar e enviar pela tela e
+auditoria conferida.
+
+**Achados corrigidos (E2E e testes):** um envio acima de 100 MB respondia 400; agora responde 413, como o Kestrel. A regra de
+pasta protegida passou a valer também antes de abrir: sem isso, um técnico sem privilégio recebia "acesso negado" do
+Windows em vez da mensagem do agente.
+
+**Limitação:** a cópia de arquivos de outros usuários e de pastas do sistema depende do agente como SYSTEM; isso
+entra no teste de aceite instalado (5e).

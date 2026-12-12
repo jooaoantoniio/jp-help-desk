@@ -31,6 +31,13 @@ public class Usuario
     /// </summary>
     public bool GerenciamentoRemoto { get; set; }
 
+    /// <summary>
+    /// Permissão "Transferência de arquivos" (Remote Management, Fase 5 — ADR-020): ver pastas, baixar e enviar
+    /// arquivos (até 100 MB), só em computadores com a trava local liberada. Concedida por um ADMIN, individualmente, a
+    /// ADMIN ou TECNICO; desligada por padrão.
+    /// </summary>
+    public bool TransferenciaArquivos { get; set; }
+
     public DateTimeOffset CriadoEm { get; set; }
     public DateTimeOffset? AtualizadoEm { get; set; }
 

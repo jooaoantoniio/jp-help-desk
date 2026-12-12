@@ -22,12 +22,18 @@ namespace HelpDesk.Agent.Core.Configuracao;
 /// reinicia serviços. Gravado pelo instalador (GERENCIAMENTO_REMOTO=1) ou por
 /// "JpHelpDesk.Agent.exe gerenciamento-remoto habilitar"; o servidor não liga. Ver as listas não depende dela.
 /// </param>
+/// <param name="TransferenciaArquivos">
+/// Trava local da transferência de arquivos (ADR-020): só com true o agente lista pastas, envia e recebe arquivos.
+/// Gravado pelo instalador (TRANSFERENCIA_ARQUIVOS=1) ou por "JpHelpDesk.Agent.exe transferencia-arquivos habilitar";
+/// o servidor não liga.
+/// </param>
 public record ConfiguracaoAgente(
     string ServidorUrl,
     string? TokenRegistro,
     bool TerminalRemoto = false,
     bool AcessoNaoAssistido = false,
-    bool GerenciamentoRemoto = false);
+    bool GerenciamentoRemoto = false,
+    bool TransferenciaArquivos = false);
 
 /// <summary>Opções de execução (appsettings.json do serviço). Os padrões valem para produção.</summary>
 public class OpcoesAgente

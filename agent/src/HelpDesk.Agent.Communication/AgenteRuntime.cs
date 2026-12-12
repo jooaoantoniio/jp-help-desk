@@ -63,6 +63,7 @@ public sealed class AgenteRuntime(
     TravaAcessoNaoAssistido travaNaoAssistido,
     IAcessoRemoto acessoRemoto,
     GerenciamentoRemoto gerenciamento,
+    TransferenciaArquivos transferencia,
     FilaLogsRemotos filaLogs,
     ITransporteAgente transporte,
     TimeProvider tempo,
@@ -89,6 +90,7 @@ public sealed class AgenteRuntime(
     private bool _terminalInformado;
     private bool _naoAssistidoInformado;
     private bool _gerenciamentoInformado;
+    private bool _transferenciaInformada;
     /// <summary>Última lista de sessões do Windows informada (reenvia a identificação se mudar: login, logoff, RDP).</summary>
     private string _sessoesInformadas = string.Empty;
 
@@ -291,6 +293,11 @@ public sealed class AgenteRuntime(
         conexao.On<AcaoGerenciamentoAgente>(ProtocoloAgente.MensagensServidor.ExecutarAcaoGerenciamento, acao =>
             gerenciamento.ReceberAcao(acao, canalGerenciamento, VidaConexao()));
 
+        // Arquivos (Fase 5): mesmo modelo, um bloco por pedido.
+        var canalArquivos = new CanalArquivosHub(conexao);
+        conexao.On<PedidoArquivoAgente>(ProtocoloAgente.MensagensServidor.PedidoArquivo, pedido =>
+            transferencia.Receber(pedido, canalArquivos, VidaConexao()));
+
         var falhasSeguidas = 0;
         while (true)
         {
@@ -378,6 +385,7 @@ public sealed class AgenteRuntime(
                 // Trava alterada na máquina ("terminal-remoto" / "acesso-nao-assistido" habilitar/desabilitar): o painel acompanha.
                 if (terminal.Liberado() != _terminalInformado || travaNaoAssistido.Liberado() != _naoAssistidoInformado
                     || gerenciamento.Liberado() != _gerenciamentoInformado
+                    || transferencia.Liberado() != _transferenciaInformada
                     || Resumo(SessoesWindows()) != _sessoesInformadas)
                 {
                     await InformarIdentificacaoAsync(conexao, ct);
@@ -457,9 +465,11 @@ public sealed class AgenteRuntime(
         var liberado = terminal.Liberado();
         var naoAssistido = travaNaoAssistido.Liberado();
         var gerenciar = gerenciamento.Liberado();
+        var transferir = transferencia.Liberado();
         var sessoes = SessoesWindows();
         await InvocarAsync(conexao, ProtocoloAgente.MetodosHub.AtualizarIdentificacao,
-            sistema.Obter() with { TerminalRemoto = liberado, AcessoNaoAssistido = naoAssistido, Sessoes = sessoes, GerenciamentoRemoto = gerenciar }, ct);
+            sistema.Obter() with { TerminalRemoto = liberado, AcessoNaoAssistido = naoAssistido, Sessoes = sessoes, GerenciamentoRemoto = gerenciar,
+                TransferenciaArquivos = transferir }, ct);
         _sessoesInformadas = Resumo(sessoes);
         if (liberado != _terminalInformado || ConexoesEstabelecidas == 1)
         {
@@ -478,7 +488,13 @@ public sealed class AgenteRuntime(
 
         _terminalInformado = liberado;
         _naoAssistidoInformado = naoAssistido;
+        if (transferir != _transferenciaInformada || ConexoesEstabelecidas == 1)
+        {
+            logger.LogInformation("Transferência de arquivos {Estado} neste computador.", transferir ? "liberada" : "não liberada");
+        }
+
         _gerenciamentoInformado = gerenciar;
+        _transferenciaInformada = transferir;
     }
 
     /// <summary>Sessões do Windows agora (falha na consulta = lista vazia: o servidor escolhe a tela física).</summary>
@@ -644,6 +660,19 @@ internal sealed class CanalGerenciamentoHub(HubConnection conexao) : ICanalGeren
         using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limite.CancelAfter(Limite);
         await conexao.InvokeAsync(metodo, argumento, limite.Token);
+    }
+}
+
+/// <summary>Respostas de arquivos pelo método do hub. 30 s: a resposta de um bloco leva até 256 KB.</summary>
+internal sealed class CanalArquivosHub(HubConnection conexao) : ICanalArquivos
+{
+    private static readonly TimeSpan Limite = TimeSpan.FromSeconds(30);
+
+    public async Task ResponderAsync(RespostaArquivoAgente resposta, CancellationToken ct)
+    {
+        using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limite.CancelAfter(Limite);
+        await conexao.InvokeAsync(ProtocoloAgente.MetodosHub.ResponderArquivo, resposta, limite.Token);
     }
 }
 

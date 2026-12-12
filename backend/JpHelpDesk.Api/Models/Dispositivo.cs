@@ -60,6 +60,12 @@ public class Dispositivo
     /// </summary>
     public bool GerenciamentoRemotoHabilitado { get; set; }
 
+    /// <summary>
+    /// Transferência de arquivos liberada na própria máquina (instalador TRANSFERENCIA_ARQUIVOS=1), informado pelo
+    /// agente a cada conexão (ADR-020). Só leitura para o servidor; o agente confere a trava de novo em cada pedido.
+    /// </summary>
+    public bool TransferenciaArquivosHabilitado { get; set; }
+
     public int? TokenRegistroId { get; set; }
     public TokenRegistroAgente? TokenRegistro { get; set; }
 }

@@ -14,7 +14,8 @@ public record IdentificacaoAgente(
     bool TerminalRemoto = false,
     bool AcessoNaoAssistido = false,
     IReadOnlyList<SessaoWindowsAgente>? Sessoes = null,
-    bool GerenciamentoRemoto = false);
+    bool GerenciamentoRemoto = false,
+    bool TransferenciaArquivos = false);
 
 public record RegistroAgenteRequest(
     string TokenRegistro,

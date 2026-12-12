@@ -64,6 +64,12 @@ public class IdentificacaoAgente : IValidatableObject
     public bool GerenciamentoRemoto { get; set; }
 
     /// <summary>
+    /// Transferência de arquivos liberada na máquina pelo administrador local (instalador TRANSFERENCIA_ARQUIVOS=1).
+    /// Agentes anteriores à Fase 5 (parte 5b) não enviam: fica false.
+    /// </summary>
+    public bool TransferenciaArquivos { get; set; }
+
+    /// <summary>
     /// Sessões do Windows com tela (console e RDP), para o técnico escolher qual acessar. Agentes anteriores à
     /// Fase 4 (parte 4c) não enviam: fica vazio e o agente escolhe sozinho.
     /// </summary>

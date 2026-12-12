@@ -13,9 +13,9 @@ Arquitetura e decisões: [docs/remote-management](../docs/remote-management/).
 | `src/HelpDesk.Agent.Inventory` | Coleta de inventário: WMI (`System.Management`), sessões WTS, programas pelas chaves `Uninstall` do registro (nunca `Win32_Product`), rede, volumes |
 | `src/HelpDesk.Agent.Diagnostics` | Execução do terminal remoto: PowerShell/CMD num Job Object (encerra o processo e os filhos), saída pela code page OEM |
 | `src/HelpDesk.Agent.SessionHelper` | Acesso remoto (Fase 4, em andamento): processo na sessão do usuário com captura DXGI (GDI em sessão RDP), codificação H.264 (Media Foundation) e Named Pipe protegido com o serviço |
-| `src/HelpDesk.Agent.Management` | Processos e serviços (Fase 5a): lista com CPU, memória, sessão e usuário; encerrar processo e iniciar/parar/reiniciar serviço, com proteções |
+| `src/HelpDesk.Agent.Management` | Processos e serviços (Fase 5a): lista com CPU, memória, sessão e usuário; encerrar processo e iniciar/parar/reiniciar serviço, com proteções. Arquivos (Fase 5b): listar pastas, ler e gravar com pastas protegidas e sem sobrescrever |
 | `src/HelpDesk.Agent.Communication` | Cliente HTTPS (registro, desafio-resposta, envio do inventário), `AgenteRuntime` (WSS/SignalR, heartbeat, reconexão, revogação, quando enviar o inventário), logs remotos, `TerminalRemoto` (trava local, limites, saída em lotes) |
-| `src/HelpDesk.Agent.Service` | Windows Service (`JpHelpDeskAgent`), log em arquivo e Event Log; comandos do instalador (`validar`, `configurar`, `remover-dados`), `terminal-remoto`, `acesso-nao-assistido`, `gerenciamento-remoto` e `sessao-helper` (uso interno do serviço) |
+| `src/HelpDesk.Agent.Service` | Windows Service (`JpHelpDeskAgent`), log em arquivo e Event Log; comandos do instalador (`validar`, `configurar`, `remover-dados`), `terminal-remoto`, `acesso-nao-assistido`, `gerenciamento-remoto`, `transferencia-arquivos` e `sessao-helper` (uso interno do serviço) |
 | `installer/msi`, `installer/bundle` | Instalador WiX 7: MSI (serviço, recuperação, Event Log) e EXE (Burn) com tela em pt-BR |
 | `tests/HelpDesk.Agent.Tests` | Testes no Windows (CNG, registro, ACL, decisões do runtime, logs, normalização e coleta real do inventário) |
 
@@ -81,6 +81,32 @@ Qualquer pessoa da equipe que vê o dispositivo vê a lista de processos e servi
 
 Cada ação pede motivo, vai para a auditoria e para o Event Log. O agente nunca encerra processos essenciais do
 Windows nem a si mesmo, e não para o próprio serviço. Regras: [ADR-020](../docs/remote-management/decisoes.md).
+
+## Transferência de arquivos (Fase 5b)
+
+A aba **Arquivos** do detalhe do dispositivo navega pelas pastas do computador, baixa arquivos e envia arquivos
+(até 100 MB). O arquivo passa pela API em blocos de 256 KB e não fica guardado no servidor. Exige duas chaves:
+
+1. **Trava local** (desligada por padrão):
+
+   | Como | Comando (prompt como administrador) |
+   |---|---|
+   | Na instalação (EXE) | caixa "Transferência de arquivos", ou `JpHelpDeskAgentSetup.exe /quiet ... TRANSFERENCIA_ARQUIVOS=1` |
+   | Na instalação (MSI) | `msiexec /i JpHelpDeskAgent.msi ... TRANSFERENCIA_ARQUIVOS=1 /qn` |
+   | Depois de instalado | `"C:\Program Files\JP Help Desk Agent\JpHelpDesk.Agent.exe" transferencia-arquivos habilitar` (ou `desabilitar`, `status`) |
+2. **Permissão "Transferência de arquivos"** da pessoa, concedida pelo ADMIN na tela **Usuários**.
+
+Proteções do agente:
+
+- Só caminhos locais (`C:\...`). Caminhos de rede, `\\?\`, fluxos alternativos e `..` são recusados.
+- A pasta de dados do agente, `System32\config` e as pastas de chaves do Windows não são lidas nem gravadas.
+  `%windir%` e a pasta de instalação do agente não são gravadas. A regra vale também para o caminho real, então
+  uma junção apontando para essas pastas é recusada.
+- O envio nunca sobrescreve: grava num arquivo `.jphd-parcial` e só dá o nome final se o tamanho e o SHA-256
+  conferem. Uma transferência parada por 2 minutos é cancelada e o parcial é apagado.
+
+Cada transferência pede motivo e vai para a auditoria com caminho, tamanho e SHA-256, e para o Event Log.
+Regras: [ADR-020](../docs/remote-management/decisoes.md).
 
 ## Acesso remoto (Fase 4, em andamento: assistido, não assistido, área de trabalho segura e sessões prontos)
 

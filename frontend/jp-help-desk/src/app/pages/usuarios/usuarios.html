@@ -89,6 +89,12 @@
                   Gerenciamento remoto
                 </span>
               }
+              @if (u.transferenciaArquivos) {
+                <span class="badge terminal-permitido">
+                  <mat-icon aria-hidden="true">folder_shared</mat-icon>
+                  Transferência de arquivos
+                </span>
+              }
               @if (ehMobile()) {
                 <span class="badges">
                   <app-perfil-badge [perfil]="u.perfil" />
@@ -144,7 +150,14 @@
                     [attr.aria-pressed]="u.gerenciamentoRemoto">
                     <mat-icon>{{ u.gerenciamentoRemoto ? 'settings_applications' : 'block' }}</mat-icon>
                   </button>
+                  <button mat-icon-button type="button" (click)="alternarTransferencia(u)"
+                    [matTooltip]="u.transferenciaArquivos ? 'Revogar transferência de arquivos' : 'Permitir transferência de arquivos'"
+                    [attr.aria-label]="(u.transferenciaArquivos ? 'Revogar transferência de arquivos de ' : 'Permitir transferência de arquivos para ') + u.nome"
+                    [attr.aria-pressed]="u.transferenciaArquivos">
+                    <mat-icon>{{ u.transferenciaArquivos ? 'folder_shared' : 'folder_off' }}</mat-icon>
+                  </button>
                 } @else {
+                  <span class="acao-vazia" aria-hidden="true"></span>
                   <span class="acao-vazia" aria-hidden="true"></span>
                   <span class="acao-vazia" aria-hidden="true"></span>
                   <span class="acao-vazia" aria-hidden="true"></span>

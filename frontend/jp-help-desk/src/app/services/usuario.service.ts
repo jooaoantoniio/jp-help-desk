@@ -53,6 +53,11 @@ export class UsuarioService {
     return this.http.put<Usuario>(`${this.url}/${id}/acesso-nao-assistido`, { permitido });
   }
 
+  /** Concede ou retira a permissão "Transferência de arquivos" (só ADMIN; auditado pela API). */
+  alterarTransferenciaArquivos(id: number, permitido: boolean): Observable<Usuario> {
+    return this.http.put<Usuario>(`${this.url}/${id}/transferencia-arquivos`, { permitido });
+  }
+
   /** Concede ou retira a permissão "Gerenciamento remoto" (processos e serviços; só ADMIN; auditado pela API). */
   alterarGerenciamentoRemoto(id: number, permitido: boolean): Observable<Usuario> {
     return this.http.put<Usuario>(`${this.url}/${id}/gerenciamento-remoto`, { permitido });

@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using JpHelpDesk.Api.DTOs.AcessoRemoto;
 using JpHelpDesk.Api.DTOs.Agentes;
+using JpHelpDesk.Api.DTOs.Arquivos;
 using JpHelpDesk.Api.DTOs.Gerenciamento;
 using JpHelpDesk.Api.Infrastructure.Authentication;
 using JpHelpDesk.Api.Models;
@@ -22,6 +23,7 @@ public class AgentesHub(
     IComandoRemotoService comandos,
     ISessaoRemotaService sessoes,
     IGerenciamentoRemotoService gerenciamento,
+    IArquivosRemotosService arquivos,
     PedidosAgente pedidos,
     TimeProvider timeProvider,
     ILogger<AgentesHub> logger) : Hub
@@ -185,6 +187,15 @@ public class AgentesHub(
     {
         Validar(resultado);
         gerenciamento.ReceberResultado(DispositivoId(), resultado);
+    }
+
+    // ---------- Arquivos (Fase 5) ----------
+
+    /// <summary>Resposta a um "PedidoArquivo" (lista de pasta, abertura, bloco, conclusão), só do dispositivo que recebeu o pedido.</summary>
+    public void ResponderArquivo(RespostaArquivoAgente resposta)
+    {
+        Validar(resposta);
+        arquivos.ReceberResposta(DispositivoId(), resposta);
     }
 
     private async Task GarantirAtivoAsync(Guid id)

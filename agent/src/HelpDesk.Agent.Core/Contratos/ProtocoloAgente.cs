@@ -28,6 +28,7 @@ public static class ProtocoloAgente
         public const string ResponderProcessos = "ResponderProcessos";
         public const string ResponderServicos = "ResponderServicos";
         public const string ResponderAcaoGerenciamento = "ResponderAcaoGerenciamento";
+        public const string ResponderArquivo = "ResponderArquivo";
     }
 
     /// <summary>
@@ -69,6 +70,13 @@ public static class ProtocoloAgente
         /// administrador da máquina liberou (agent.json "gerenciamentoRemoto": true) — ADR-020.
         /// </summary>
         public const string ExecutarAcaoGerenciamento = "ExecutarAcaoGerenciamento";
+
+        /// <summary>
+        /// Transferência de arquivos: uma operação (<see cref="PedidoArquivoAgente"/>: listar pasta, abrir, ler ou gravar
+        /// um bloco, concluir, cancelar). Só se o administrador da máquina liberou (agent.json
+        /// "transferenciaArquivos": true) — ADR-020.
+        /// </summary>
+        public const string PedidoArquivo = "PedidoArquivo";
     }
 
     /// <summary>Máximo de registros de log por chamada aceito pelo hub.</summary>

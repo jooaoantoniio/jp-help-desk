@@ -22,6 +22,7 @@ describe('TerminalDispositivo', () => {
     terminalRemoto: true,
     acessoNaoAssistido: false,
     gerenciamentoRemoto: false,
+    transferenciaArquivos: false,
   };
 
   const dispositivo: Dispositivo = {
@@ -43,6 +44,7 @@ describe('TerminalDispositivo', () => {
     terminalRemotoHabilitado: true,
     acessoNaoAssistidoHabilitado: false,
     gerenciamentoRemotoHabilitado: false,
+    transferenciaArquivosHabilitado: false,
     sessoesWindows: [],
   };
 

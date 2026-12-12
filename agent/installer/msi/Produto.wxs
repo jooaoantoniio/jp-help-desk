@@ -10,6 +10,8 @@
                     (novo: bloqueado). Trava local (ADR-018), mesmo padrão do terminal.
     GERENCIAMENTO_REMOTO 1 = libera encerrar processos e iniciar/parar/reiniciar serviços pelo painel; 0 = bloqueia;
                     omitido = mantém (novo: bloqueado). Trava local (ADR-020), mesmo padrão.
+    TRANSFERENCIA_ARQUIVOS 1 = libera listar pastas, baixar e enviar arquivos pelo painel; 0 = bloqueia;
+                    omitido = mantém (novo: bloqueado). Trava local (ADR-020), mesmo padrão.
 
   Ex.: msiexec /i JpHelpDeskAgent.msi SERVIDOR_URL=https://helpdesk.empresa.com TOKEN_REGISTRO=jpa_... /qn
 
@@ -42,6 +44,7 @@
     <Property Id="TERMINAL_REMOTO" Secure="yes" />
     <Property Id="ACESSO_NAO_ASSISTIDO" Secure="yes" />
     <Property Id="GERENCIAMENTO_REMOTO" Secure="yes" />
+    <Property Id="TRANSFERENCIA_ARQUIVOS" Secure="yes" />
 
     <!-- Primeira instalação precisa dos dois; atualização e reparo mantêm o agent.json atual.
          (FindRelatedProducts roda antes das LaunchConditions: WIX_UPGRADE_DETECTED já está definido.) -->
@@ -99,9 +102,17 @@
       (Tabela Registry/IniFile foi descartada: o MSI grava o valor em texto puro no log — ADR-012.)
       Return="check": falha ao gravar desfaz a instalação (o endereço já foi conferido pelo ValidarServidor).
     -->
+    <!--
+      A coluna Target de uma CustomAction aceita até 255 caracteres (ICE03): as travas locais vão numa propriedade à
+      parte, montada antes, e entram na linha de comando já expandidas. A linha final é a mesma.
+    -->
+    <SetProperty Id="ArgumentosTravas"
+                 Value="--terminal-remoto &quot;[TERMINAL_REMOTO]&quot; --acesso-nao-assistido &quot;[ACESSO_NAO_ASSISTIDO]&quot; --gerenciamento-remoto &quot;[GERENCIAMENTO_REMOTO]&quot; --transferencia-arquivos &quot;[TRANSFERENCIA_ARQUIVOS]&quot;"
+                 Before="SetConfigurarAgente"
+                 Sequence="execute" />
     <Property Id="ConfigurarAgente" Hidden="yes" />
     <SetProperty Id="ConfigurarAgente"
-                 Value="&quot;[INSTALLFOLDER]JpHelpDesk.Agent.exe&quot; configurar --servidor &quot;[SERVIDOR_URL]&quot; --token &quot;[TOKEN_REGISTRO]&quot; --terminal-remoto &quot;[TERMINAL_REMOTO]&quot; --acesso-nao-assistido &quot;[ACESSO_NAO_ASSISTIDO]&quot; --gerenciamento-remoto &quot;[GERENCIAMENTO_REMOTO]&quot;"
+                 Value="&quot;[INSTALLFOLDER]JpHelpDesk.Agent.exe&quot; configurar --servidor &quot;[SERVIDOR_URL]&quot; --token &quot;[TOKEN_REGISTRO]&quot; [ArgumentosTravas]"
                  Before="ConfigurarAgente"
                  Sequence="execute" />
     <CustomAction Id="ConfigurarAgente"
@@ -162,10 +173,10 @@
               Condition="SERVIDOR_URL AND NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="DesfazerConfiguracao" Before="ConfigurarAgente"
               Condition="(SERVIDOR_URL OR TOKEN_REGISTRO) AND NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT REMOVE~=&quot;ALL&quot;" />
-      <!-- Só uma trava (TERMINAL_REMOTO, ACESSO_NAO_ASSISTIDO ou GERENCIAMENTO_REMOTO) numa atualização também reconfigura (liga/desliga
+      <!-- Só uma trava (TERMINAL_REMOTO, ACESSO_NAO_ASSISTIDO, GERENCIAMENTO_REMOTO ou TRANSFERENCIA_ARQUIVOS) numa atualização também reconfigura (liga/desliga
            sem mexer no resto). -->
       <Custom Action="ConfigurarAgente" Before="StartServices"
-              Condition="(SERVIDOR_URL OR TOKEN_REGISTRO OR TERMINAL_REMOTO OR ACESSO_NAO_ASSISTIDO OR GERENCIAMENTO_REMOTO) AND NOT REMOVE~=&quot;ALL&quot;" />
+              Condition="(SERVIDOR_URL OR TOKEN_REGISTRO OR TERMINAL_REMOTO OR ACESSO_NAO_ASSISTIDO OR GERENCIAMENTO_REMOTO OR TRANSFERENCIA_ARQUIVOS) AND NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="RemoverDadosAgente" After="StopServices"
               Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>

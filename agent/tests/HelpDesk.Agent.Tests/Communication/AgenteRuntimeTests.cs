@@ -95,6 +95,8 @@ public class AgenteRuntimeTests
             new ColetorInventarioDeTeste(), new TerminalRemoto(config, new ExecutorDeTeste(), TimeProvider.System, NullLogger<TerminalRemoto>.Instance),
             new TravaAcessoNaoAssistido(config), new AcessoRemotoDeTeste(),
             new GerenciamentoRemoto(new GerenciadorDeTeste(), new TravaGerenciamentoRemoto(config), NullLogger<GerenciamentoRemoto>.Instance),
+            new TransferenciaArquivos(new ArquivosDeTeste(), new TravaTransferenciaArquivos(config), TimeProvider.System,
+                NullLogger<TransferenciaArquivos>.Instance),
             new FilaLogsRemotos(), new TransporteFalso(handler), TimeProvider.System, NullLogger<AgenteRuntime>.Instance);
         return (runtime, config, estado);
     }

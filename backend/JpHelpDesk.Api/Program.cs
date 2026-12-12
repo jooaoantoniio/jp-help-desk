@@ -80,6 +80,8 @@ builder.Services.AddScoped<IComandoRemotoService, ComandoRemotoService>();
 builder.Services.AddScoped<IPermissaoGerenciamentoService, PermissaoGerenciamentoService>();
 builder.Services.AddScoped<IGerenciamentoRemotoService, GerenciamentoRemotoService>();
 builder.Services.AddSingleton<PedidosAgente>();
+builder.Services.AddScoped<IPermissaoTransferenciaService, PermissaoTransferenciaService>();
+builder.Services.AddScoped<IArquivosRemotosService, ArquivosRemotosService>();
 builder.Services.Configure<AcessoRemotoOptions>(builder.Configuration.GetSection(AcessoRemotoOptions.Secao));
 builder.Services.AddSingleton<ServidoresIce>();
 builder.Services.AddScoped<ISessaoRemotaRepository, SessaoRemotaRepository>();

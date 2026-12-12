@@ -16,7 +16,8 @@ public record UsuarioResponse(
     DateTimeOffset? AtualizadoEm,
     bool TerminalRemoto,
     bool AcessoNaoAssistido,
-    bool GerenciamentoRemoto)
+    bool GerenciamentoRemoto,
+    bool TransferenciaArquivos)
 {
     public static UsuarioResponse FromEntity(Usuario usuario) => new(
         usuario.Id,
@@ -28,5 +29,6 @@ public record UsuarioResponse(
         usuario.AtualizadoEm,
         usuario.TerminalRemoto,
         usuario.AcessoNaoAssistido,
-        usuario.GerenciamentoRemoto);
+        usuario.GerenciamentoRemoto,
+        usuario.TransferenciaArquivos);
 }

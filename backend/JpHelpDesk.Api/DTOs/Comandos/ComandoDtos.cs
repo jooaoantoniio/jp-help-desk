@@ -88,6 +88,13 @@ public class PermissaoAcessoNaoAssistidoRequest
     public bool? Permitido { get; set; }
 }
 
+/// <summary>Liga ou desliga a permissão "Transferência de arquivos" de um ADMIN ou TECNICO.</summary>
+public class PermissaoTransferenciaRequest
+{
+    [Required(ErrorMessage = "Informe se a transferência de arquivos está permitida.")]
+    public bool? Permitido { get; set; }
+}
+
 /// <summary>Liga ou desliga a permissão "Gerenciamento remoto" (processos e serviços) de um ADMIN ou TECNICO.</summary>
 public class PermissaoGerenciamentoRequest
 {

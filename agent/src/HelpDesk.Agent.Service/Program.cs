@@ -116,6 +116,19 @@ if (args.Length > 0 && args[0] == ComandoTerminalRemoto.Comando)
     return ComandoTerminalRemoto.Executar(args, Path.Combine(opcoes.DiretorioDados, ArquivoConfiguracao.NomeArquivo), Console.Out);
 }
 
+// ---------- Trava local de arquivos: "JpHelpDesk.Agent.exe transferencia-arquivos habilitar|desabilitar|status" ----------
+
+if (args.Length > 0 && args[0] == ComandoTransferenciaArquivos.Comando)
+{
+    if (opcoes.ProtegerDiretorioDados && !EhSistemaOuAdministrador())
+    {
+        Console.Error.WriteLine("transferencia-arquivos exige administrador.");
+        return 1;
+    }
+
+    return ComandoTransferenciaArquivos.Executar(args, Path.Combine(opcoes.DiretorioDados, ArquivoConfiguracao.NomeArquivo), Console.Out);
+}
+
 // ---------- Trava local de processos e serviços: "JpHelpDesk.Agent.exe gerenciamento-remoto habilitar|desabilitar|status" ----------
 
 if (args.Length > 0 && args[0] == ComandoGerenciamentoRemoto.Comando)
@@ -185,6 +198,9 @@ if (WindowsServiceHelpers.IsWindowsService())
 
     // Processos e serviços: cada ação (encerrar, iniciar, parar, reiniciar) e o resultado.
     builder.Logging.AddFilter<EventLogLoggerProvider>(typeof(GerenciamentoRemoto).FullName, LogLevel.Information);
+
+    // Arquivos: cada pasta listada e cada cópia (início; fim com tamanho e SHA-256).
+    builder.Logging.AddFilter<EventLogLoggerProvider>(typeof(TransferenciaArquivos).FullName, LogLevel.Information);
 }
 else
 {
@@ -208,6 +224,9 @@ builder.Services.AddSingleton<TravaAcessoNaoAssistido>();
 builder.Services.AddSingleton<TravaGerenciamentoRemoto>();
 builder.Services.AddSingleton<IGerenciadorSistema>(new GerenciadorWindows(NomeServico));
 builder.Services.AddSingleton<GerenciamentoRemoto>();
+builder.Services.AddSingleton<TravaTransferenciaArquivos>();
+builder.Services.AddSingleton<IArquivosSistema>(ArquivosWindows.ParaOServico(opcoes.DiretorioDados));
+builder.Services.AddSingleton<TransferenciaArquivos>();
 builder.Services.AddSingleton<IAmbienteSessao, AmbienteSessaoWindows>();
 builder.Services.AddSingleton<ILancadorHelper>(new LancadorHelperWindows(
     Environment.ProcessPath ?? throw new InvalidOperationException("Caminho do executável do agente desconhecido.")));

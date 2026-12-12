@@ -21,7 +21,8 @@ public class UsuariosController(
     IUsuarioService usuarioService,
     IPermissaoTerminalService permissaoTerminal,
     IPermissaoAcessoNaoAssistidoService permissaoNaoAssistido,
-    IPermissaoGerenciamentoService permissaoGerenciamento) : ControllerBase
+    IPermissaoGerenciamentoService permissaoGerenciamento,
+    IPermissaoTransferenciaService permissaoTransferencia) : ControllerBase
 {
     /// <summary>
     /// Lista os usuários com paginação e filtros.
@@ -178,6 +179,29 @@ public class UsuariosController(
         CancellationToken cancellationToken)
     {
         return Ok(await permissaoGerenciamento.AlterarAsync(
+            id, request.Permitido!.Value, HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken));
+    }
+
+    /// <summary>
+    /// Concede ou retira a permissão "Transferência de arquivos" (ver pastas, baixar e enviar arquivos, só em
+    /// computadores com a trava local liberada) de um ADMIN ou TECNICO. Auditado.
+    /// </summary>
+    /// <param name="id">ID do usuário.</param>
+    /// <param name="request">Se a permissão fica ligada.</param>
+    /// <param name="cancellationToken">Token de cancelamento da requisição.</param>
+    /// <response code="200">Usuário com a permissão atualizada.</response>
+    /// <response code="400">Perfil USUARIO não pode receber a permissão.</response>
+    /// <response code="404">Usuário não encontrado.</response>
+    [HttpPut("{id:int}/transferencia-arquivos")]
+    [ProducesResponseType<UsuarioResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<UsuarioResponse>> AlterarTransferenciaArquivos(
+        int id,
+        PermissaoTransferenciaRequest request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await permissaoTransferencia.AlterarAsync(
             id, request.Permitido!.Value, HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken));
     }
 

@@ -105,7 +105,8 @@ public sealed class AgenteDeTeste(ApiFactory api) : IAsyncDisposable
     /// faz a cada conexão. Espera o servidor gravar.
     /// </summary>
     public async Task<HubConnection> ConectarComTerminalAsync(
-        bool liberado = true, bool acessoNaoAssistido = false, object[]? sessoes = null, bool gerenciamentoRemoto = false)
+        bool liberado = true, bool acessoNaoAssistido = false, object[]? sessoes = null, bool gerenciamentoRemoto = false,
+        bool transferenciaArquivos = false)
     {
         var conexao = await ConectarAsync(await ObterTokenAsync());
         await conexao.InvokeAsync("AtualizarIdentificacao", new
@@ -120,7 +121,8 @@ public sealed class AgenteDeTeste(ApiFactory api) : IAsyncDisposable
             terminalRemoto = liberado,
             acessoNaoAssistido,
             sessoes,
-            gerenciamentoRemoto
+            gerenciamentoRemoto,
+            transferenciaArquivos
         });
         return conexao;
     }

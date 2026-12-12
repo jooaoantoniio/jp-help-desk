@@ -331,6 +331,9 @@ namespace JpHelpDesk.Api.Migrations
                     b.Property<int?>("TokenRegistroId")
                         .HasColumnType("int");
 
+                    b.Property<bool>("TransferenciaArquivosHabilitado")
+                        .HasColumnType("bit");
+
                     b.Property<DateTimeOffset?>("UltimoContatoEm")
                         .HasColumnType("datetimeoffset");
 
@@ -733,6 +736,9 @@ namespace JpHelpDesk.Api.Migrations
                         .HasColumnType("nvarchar(255)");
 
                     b.Property<bool>("TerminalRemoto")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("TransferenciaArquivos")
                         .HasColumnType("bit");
 
                     b.HasKey("Id");

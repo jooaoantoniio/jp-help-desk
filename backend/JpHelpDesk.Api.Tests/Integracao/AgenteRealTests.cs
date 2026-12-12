@@ -412,6 +412,65 @@ public class AgenteRealTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Arquivos_vao_e_voltam_pelo_agente_real_com_o_sha_conferido_nos_dois_lados()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api, transferencia: true);
+        await agente.EsperarSituacaoAsync(SituacaoAgente.Conectado);
+        var (tecnicoId, email) = await api.CriarUsuarioAsync("TECNICO");
+        var admin = await api.ClienteComoAsync(ApiFactory.Admin);
+        await (await admin.PutAsJsonAsync($"/api/usuarios/{tecnicoId}/transferencia-arquivos", new { permitido = true })).EsperarAsync(HttpStatusCode.OK);
+        var tecnico = await api.ClienteComoAsync(email);
+        var rota = $"/api/dispositivos/{agente.Runtime.DispositivoId}";
+
+        await Esperar.AteAsync(async () =>
+        {
+            var dispositivo = await (await tecnico.GetAsync(rota)).EsperarAsync(HttpStatusCode.OK);
+            return dispositivo.GetProperty("transferenciaArquivosHabilitado").GetBoolean();
+        }, segundos: 15);
+
+        // Envio de 600 KB (3 blocos) e download do mesmo arquivo: o que volta é byte a byte o que foi.
+        var conteudo = new byte[600 * 1024];
+        Random.Shared.NextBytes(conteudo);
+        var corpo = new ByteArrayContent(conteudo);
+        corpo.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        var enviado = await (await tecnico.PostAsync($"{rota}/arquivos/envio?pasta=C:%5CTemp&nome=pacote.zip&motivo=Atualizar%20o%20sistema", corpo))
+            .EsperarAsync(HttpStatusCode.OK);
+        var pasta = await (await tecnico.GetAsync($"{rota}/arquivos?caminho=C:%5CTemp")).EsperarAsync(HttpStatusCode.OK);
+        var baixado = await tecnico.PostAsJsonAsync($"{rota}/arquivos/download", new { caminho = @"C:\Temp\pacote.zip", motivo = "Conferir o envio" });
+
+        var sha = Convert.ToHexStringLower(SHA256.HashData(conteudo));
+        Assert.Equal(sha, enviado.GetProperty("sha256").GetString());
+        Assert.Equal(conteudo, agente.Arquivos.Conteudo(@"C:\Temp\pacote.zip"));
+        Assert.Equal("pacote.zip", Assert.Single(pasta.GetProperty("itens").EnumerateArray()).GetProperty("nome").GetString());
+        Assert.Equal(HttpStatusCode.OK, baixado.StatusCode);
+        Assert.Equal(conteudo, await baixado.Content.ReadAsByteArrayAsync());
+    }
+
+    [Fact]
+    public async Task Agente_real_com_a_trava_de_arquivos_bloqueada_recusa_mesmo_se_o_servidor_pedir()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api, transferencia: false);
+        await agente.EsperarSituacaoAsync(SituacaoAgente.Conectado);
+        agente.Arquivos.Gravar(@"C:\segredo.txt", "não sai"u8.ToArray());
+
+        var hub = api.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<JpHelpDesk.Api.Hubs.AgentesHub>>();
+        var pedidos = api.Services.GetRequiredService<PedidosAgente>();
+        var conexoes = api.Services.GetRequiredService<ConexoesAgentes>();
+        var dispositivoId = agente.Runtime.DispositivoId!.Value;
+        var conexao = conexoes.UltimaConexao(dispositivoId);
+        var pedidoId = pedidos.Abrir<JpHelpDesk.Api.DTOs.Arquivos.RespostaArquivoAgente>(dispositivoId, conexao!);
+        var espera = pedidos.EsperarAsync<JpHelpDesk.Api.DTOs.Arquivos.RespostaArquivoAgente>(pedidoId, TimeSpan.FromSeconds(10), CancellationToken.None);
+
+        await Microsoft.AspNetCore.SignalR.ClientProxyExtensions.SendAsync(hub.Clients.Client(conexao!), "PedidoArquivo",
+            new JpHelpDesk.Api.DTOs.Arquivos.PedidoArquivoParaAgente(pedidoId, "ABRIR_LEITURA", @"C:\segredo.txt"));
+
+        var resposta = await espera;
+        Assert.Contains("não está liberada", resposta.Erro);
+        Assert.Null(resposta.TransferenciaId);
+        Assert.Equal(0, agente.Arquivos.Abertos);
+    }
+
+    [Fact]
     public async Task Token_de_instalacao_invalido_deixa_o_agente_aguardando_configuracao()
     {
         await using var agente = await AgenteEmExecucao.IniciarAsync(api, token: "jpa_token-invalido");
@@ -430,10 +489,12 @@ public class AgenteRealTests(ApiFactory api)
         private readonly List<SituacaoAgente> _historico = [];
         private Task _execucao = Task.CompletedTask;
 
-        private AgenteEmExecucao(ApiFactory api, string token, int heartbeatSegundos, double intervaloInventarioHoras, bool terminal, bool gerenciamento)
+        private AgenteEmExecucao(
+            ApiFactory api, string token, int heartbeatSegundos, double intervaloInventarioHoras, bool terminal, bool gerenciamento, bool transferencia)
         {
             _api = api;
-            Configuracao = new ConfiguracaoFixa(new ConfiguracaoAgente("http://localhost/", token, terminal, GerenciamentoRemoto: gerenciamento));
+            Configuracao = new ConfiguracaoFixa(new ConfiguracaoAgente("http://localhost/", token, terminal, GerenciamentoRemoto: gerenciamento,
+                TransferenciaArquivos: transferencia));
             Runtime = new AgenteRuntime(
                 new OpcoesAgente
                 {
@@ -447,6 +508,8 @@ public class AgenteRealTests(ApiFactory api)
                 new TerminalRemoto(Configuracao, Processo, TimeProvider.System, NullLogger<TerminalRemoto>.Instance),
                 new TravaAcessoNaoAssistido(Configuracao), AcessoRemoto,
                 new GerenciamentoRemoto(Sistema, new TravaGerenciamentoRemoto(Configuracao), NullLogger<GerenciamentoRemoto>.Instance),
+                new TransferenciaArquivos(Arquivos, new TravaTransferenciaArquivos(Configuracao), TimeProvider.System,
+                    NullLogger<TransferenciaArquivos>.Instance),
                 Logs,
                 new TransporteTestServer(api), TimeProvider.System, NullLogger<AgenteRuntime>.Instance);
             Runtime.SituacaoAlterada += s => { lock (_historico) { _historico.Add(s); } };
@@ -460,13 +523,14 @@ public class AgenteRealTests(ApiFactory api)
         public ColetorFixo Coletor { get; } = new();
         public ProcessoFalso Processo { get; } = new();
         public GerenciadorFixo Sistema { get; } = new();
+        public ArquivosMemoria Arquivos { get; } = new();
 
         public static async Task<AgenteEmExecucao> IniciarAsync(
             ApiFactory api, string? token = null, int heartbeatSegundos = 30, double intervaloInventarioHoras = 6, bool terminal = false,
-            bool gerenciamento = false)
+            bool gerenciamento = false, bool transferencia = false)
         {
             var agente = new AgenteEmExecucao(api, token ?? await AgenteDeTeste.CriarTokenRegistroAsync(api), heartbeatSegundos,
-                intervaloInventarioHoras, terminal, gerenciamento);
+                intervaloInventarioHoras, terminal, gerenciamento, transferencia);
             agente._execucao = agente.Runtime.ExecutarAsync(agente._cancelamento.Token);
             return agente;
         }
@@ -602,6 +666,50 @@ public class AgenteRealTests(ApiFactory api)
     /// <summary>
     /// Processos e serviços falsos (o real usa WTS e o SCM do Windows; estes testes também rodam no Linux do CI).
     /// </summary>
+/// <summary>Disco em memória (os testes do backend rodam também no Linux; os arquivos de verdade são testados no agente).</summary>
+    private sealed class ArquivosMemoria : IArquivosSistema
+    {
+        private readonly ConcurrentDictionary<string, byte[]> _arquivos = new(StringComparer.OrdinalIgnoreCase);
+        private int _abertos;
+
+        public int Abertos => Volatile.Read(ref _abertos);
+
+        public void Gravar(string caminho, byte[] dados) => _arquivos[caminho] = dados;
+
+        public byte[] Conteudo(string caminho) => _arquivos[caminho];
+
+        public IReadOnlyList<ItemPastaAgente> ListarUnidades() => [new ItemPastaAgente(@"C:\", true, null, null)];
+
+        public PastaLida ListarPasta(string caminho, int maximoItens) => new(caminho,
+            [.. _arquivos.Where(a => a.Key.StartsWith(caminho.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+                .Select(a => new ItemPastaAgente(a.Key[(a.Key.LastIndexOf('\\') + 1)..], false, a.Value.Length, null))], 0);
+
+        public ArquivoAberto AbrirLeitura(string caminho)
+        {
+            Interlocked.Increment(ref _abertos);
+            return _arquivos.TryGetValue(caminho, out var dados)
+                ? new ArquivoAberto(new MemoryStream(dados, writable: false), caminho, dados.Length, null)
+                : throw new FileNotFoundException(caminho);
+        }
+
+        public ArquivoAberto CriarParcial(string caminhoFinal, long tamanhoBytes)
+        {
+            Interlocked.Increment(ref _abertos);
+            return _arquivos.ContainsKey(caminhoFinal)
+                ? throw new ArquivoRecusadoException("Já existe.")
+                : new ArquivoAberto(new MemoryStream(), caminhoFinal, tamanhoBytes, caminhoFinal + ".jphd-parcial");
+        }
+
+        public string Concluir(ArquivoAberto parcial)
+        {
+            _arquivos[parcial.Caminho] = ((MemoryStream)parcial.Fluxo).ToArray();
+            parcial.Dispose();
+            return parcial.Caminho;
+        }
+
+        public void Descartar(ArquivoAberto parcial) => parcial.Dispose();
+    }
+
     private sealed class GerenciadorFixo : IGerenciadorSistema
     {
         public ConcurrentQueue<string> Acoes { get; } = new();

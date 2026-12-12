@@ -4,13 +4,14 @@
   Interativo: pede o endereço do HelpDesk e o token de instalação.
   Silencioso (implantação em massa, Server Core):
     JpHelpDeskAgentSetup.exe /quiet SERVIDOR_URL=https://helpdesk.empresa.com TOKEN_REGISTRO=jpa_... [TERMINAL_REMOTO=1] [ACESSO_NAO_ASSISTIDO=1]
-      [GERENCIAMENTO_REMOTO=1]
+      [GERENCIAMENTO_REMOTO=1] [TRANSFERENCIA_ARQUIVOS=1]
 
   TERMINAL_REMOTO (caixa na tela): só "1" é repassado ao MSI. Desmarcado/omitido não muda nada — uma atualização
   pela tela nunca desliga sem querer, e nada liga sem alguém marcar. Para bloquear depois:
   "JpHelpDesk.Agent.exe terminal-remoto desabilitar" ou o MSI com TERMINAL_REMOTO=0 (ADR-014).
   ACESSO_NAO_ASSISTIDO segue a mesma regra ("JpHelpDesk.Agent.exe acesso-nao-assistido desabilitar", ADR-018).
   GERENCIAMENTO_REMOTO também ("JpHelpDesk.Agent.exe gerenciamento-remoto desabilitar", ADR-020).
+  TRANSFERENCIA_ARQUIVOS também ("JpHelpDesk.Agent.exe transferencia-arquivos desabilitar", ADR-020).
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
@@ -38,6 +39,7 @@
     <Variable Name="TERMINAL_REMOTO" bal:Overridable="yes" />
     <Variable Name="ACESSO_NAO_ASSISTIDO" bal:Overridable="yes" />
     <Variable Name="GERENCIAMENTO_REMOTO" bal:Overridable="yes" />
+    <Variable Name="TRANSFERENCIA_ARQUIVOS" bal:Overridable="yes" />
 
     <Chain>
       <MsiPackage SourceFile="$(HelpDesk.Agent.Installer.TargetPath)" Vital="yes">
@@ -46,6 +48,7 @@
         <MsiProperty Name="TERMINAL_REMOTO" Value="1" Condition="TERMINAL_REMOTO = 1" />
         <MsiProperty Name="ACESSO_NAO_ASSISTIDO" Value="1" Condition="ACESSO_NAO_ASSISTIDO = 1" />
         <MsiProperty Name="GERENCIAMENTO_REMOTO" Value="1" Condition="GERENCIAMENTO_REMOTO = 1" />
+        <MsiProperty Name="TRANSFERENCIA_ARQUIVOS" Value="1" Condition="TRANSFERENCIA_ARQUIVOS = 1" />
       </MsiPackage>
     </Chain>
 

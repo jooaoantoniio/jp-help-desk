@@ -27,6 +27,7 @@ describe('InventarioDispositivo', () => {
     terminalRemotoHabilitado: false,
     acessoNaoAssistidoHabilitado: false,
     gerenciamentoRemotoHabilitado: false,
+    transferenciaArquivosHabilitado: false,
     sessoesWindows: [],
   };
 

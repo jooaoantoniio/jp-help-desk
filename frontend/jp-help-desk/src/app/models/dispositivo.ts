@@ -27,6 +27,8 @@ export interface Dispositivo {
   sessoesWindows: SessaoWindows[];
   /** Trava local de processos e serviços liberada no computador (instalador GERENCIAMENTO_REMOTO=1). */
   gerenciamentoRemotoHabilitado: boolean;
+  /** Trava local da transferência de arquivos liberada no computador (instalador TRANSFERENCIA_ARQUIVOS=1). */
+  transferenciaArquivosHabilitado: boolean;
 }
 
 /** Sessão do Windows (console ou Área de Trabalho Remota) que o técnico pode escolher no acesso remoto. */
@@ -119,6 +121,12 @@ export const ACAO_AUDITORIA_LABEL: Record<string, string> = {
   SERVICO_PARADO: 'Serviço parado',
   SERVICO_REINICIADO: 'Serviço reiniciado',
   ACAO_GERENCIAMENTO_FALHOU: 'Ação em processo/serviço não realizada',
+  PERMISSAO_TRANSFERENCIA_CONCEDIDA: 'Permissão de transferência de arquivos concedida',
+  PERMISSAO_TRANSFERENCIA_REVOGADA: 'Permissão de transferência de arquivos retirada',
+  TRANSFERENCIA_NEGADA: 'Transferência de arquivo negada (sem permissão)',
+  ARQUIVO_BAIXADO: 'Arquivo baixado do computador',
+  ARQUIVO_ENVIADO: 'Arquivo enviado ao computador',
+  TRANSFERENCIA_FALHOU: 'Transferência de arquivo não concluída',
 };
 
 /** Situação do token para exibição. */

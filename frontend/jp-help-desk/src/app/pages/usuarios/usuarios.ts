@@ -222,6 +222,32 @@ export class Usuarios {
       .subscribe(this.aposAlterarTerminal(usuario, `Gerenciamento remoto permitido para "${usuario.nome}".`));
   }
 
+  /** Revoga direto; conceder pede confirmação, porque libera copiar arquivos dos computadores e para eles. */
+  protected alternarTransferencia(usuario: Usuario): void {
+    if (usuario.transferenciaArquivos) {
+      this.usuarioService
+        .alterarTransferenciaArquivos(usuario.id, false)
+        .subscribe(this.aposAlterarTerminal(usuario, `Transferência de arquivos revogada de "${usuario.nome}".`));
+      return;
+    }
+
+    const dados: ConfirmacaoDialogDados = {
+      titulo: 'Permitir transferência de arquivos',
+      mensagem: `${usuario.nome} poderá ver pastas, baixar e enviar arquivos (até 100 MB) nos computadores em que a transferência foi liberada na instalação do agente. Cada cópia pede um motivo e fica registrada na auditoria com o SHA-256.`,
+      confirmar: 'Permitir',
+      destrutiva: true,
+    };
+
+    this.dialog
+      .open(ConfirmacaoDialog, { data: dados, width: '440px', maxWidth: '95vw' })
+      .afterClosed()
+      .pipe(
+        filter(Boolean),
+        switchMap(() => this.usuarioService.alterarTransferenciaArquivos(usuario.id, true)),
+      )
+      .subscribe(this.aposAlterarTerminal(usuario, `Transferência de arquivos permitida para "${usuario.nome}".`));
+  }
+
   private aposAlterarTerminal(usuario: Usuario, mensagem: string) {
     const observador = this.aposAlterar(mensagem);
     return {

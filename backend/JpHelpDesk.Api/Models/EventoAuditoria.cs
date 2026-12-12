@@ -53,5 +53,11 @@ public static class AcoesAuditoria
     public const string ServicoParado = "SERVICO_PARADO";
     public const string ServicoReiniciado = "SERVICO_REINICIADO";
     public const string AcaoGerenciamentoFalhou = "ACAO_GERENCIAMENTO_FALHOU";
+    public const string PermissaoTransferenciaConcedida = "PERMISSAO_TRANSFERENCIA_CONCEDIDA";
+    public const string PermissaoTransferenciaRevogada = "PERMISSAO_TRANSFERENCIA_REVOGADA";
+    public const string TransferenciaNegada = "TRANSFERENCIA_NEGADA";
+    public const string ArquivoBaixado = "ARQUIVO_BAIXADO";
+    public const string ArquivoEnviado = "ARQUIVO_ENVIADO";
+    public const string TransferenciaFalhou = "TRANSFERENCIA_FALHOU";
 }
 

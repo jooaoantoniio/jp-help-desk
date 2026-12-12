@@ -70,6 +70,7 @@ public class UsuarioService(
             usuario.TerminalRemoto = false;
             usuario.AcessoNaoAssistido = false;
             usuario.GerenciamentoRemoto = false;
+            usuario.TransferenciaArquivos = false;
         }
 
         usuario.AtualizadoEm = timeProvider.GetUtcNow();

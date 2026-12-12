@@ -10,6 +10,7 @@ import { ACAO_AUDITORIA_LABEL, Dispositivo } from '../../models/dispositivo';
 import { DispositivoService } from '../../services/dispositivo.service';
 import { mensagemErro } from '../../services/erro-api';
 import { AcessoRemotoDispositivo } from './acesso-remoto-dispositivo';
+import { ArquivosDispositivo } from './arquivos-dispositivo';
 import { GerenciamentoDispositivo } from './gerenciamento-dispositivo';
 import { InventarioDispositivo } from './inventario-dispositivo';
 import { TerminalDispositivo } from './terminal-dispositivo';
@@ -34,6 +35,7 @@ export interface DispositivoDetalheDados {
     TerminalDispositivo,
     AcessoRemotoDispositivo,
     GerenciamentoDispositivo,
+    ArquivosDispositivo,
   ],
   template: `
     <h2 mat-dialog-title>{{ d.hostname }}</h2>
@@ -63,6 +65,8 @@ export interface DispositivoDetalheDados {
             <dd data-testid="nao-assistido-dispositivo">{{ d.acessoNaoAssistidoHabilitado ? 'Liberado neste computador' : 'Bloqueado neste computador' }}</dd>
             <dt>Processos e serviços</dt>
             <dd data-testid="gerenciamento-dispositivo">{{ d.gerenciamentoRemotoHabilitado ? 'Ações liberadas neste computador' : 'Só leitura (ações bloqueadas neste computador)' }}</dd>
+            <dt>Transferência de arquivos</dt>
+            <dd data-testid="transferencia-dispositivo">{{ d.transferenciaArquivosHabilitado ? 'Liberada neste computador' : 'Bloqueada neste computador' }}</dd>
             <dt>Registrado em</dt>
             <dd>{{ d.registradoEm | date: 'dd/MM/yyyy HH:mm' }}</dd>
             <dt>Identificador</dt>
@@ -94,6 +98,13 @@ export interface DispositivoDetalheDados {
           <!-- Só ao abrir a aba: a lista é lida do computador na hora. -->
           <ng-template matTabContent>
             <app-gerenciamento-dispositivo [dispositivo]="d" />
+          </ng-template>
+        </mat-tab>
+
+        <mat-tab label="Arquivos">
+          <!-- Só ao abrir a aba: cada pasta é lida do computador na hora. -->
+          <ng-template matTabContent>
+            <app-arquivos-dispositivo [dispositivo]="d" />
           </ng-template>
         </mat-tab>
 

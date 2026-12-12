@@ -17,6 +17,7 @@ describe('UsuarioDialog', () => {
     terminalRemoto: false,
     acessoNaoAssistido: false,
     gerenciamentoRemoto: false,
+    transferenciaArquivos: false,
   };
 
   function abrir(dados: UsuarioDialogDados) {

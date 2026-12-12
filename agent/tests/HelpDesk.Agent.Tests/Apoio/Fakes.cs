@@ -315,14 +315,14 @@ public sealed class LoggerDeTeste<T> : Microsoft.Extensions.Logging.ILogger<T>
 }
 
 /// <summary>Processos e serviços falsos: registra as ações pedidas e devolve o resultado programado.</summary>
-public sealed class GerenciadorDeTeste : HelpDesk.Agent.Core.Sistema.IGerenciadorSistema
+public sealed class GerenciadorDeTeste : IGerenciadorSistema
 {
     public System.Collections.Concurrent.ConcurrentQueue<string> Acoes { get; } = new();
     public IReadOnlyList<ProcessoAgente> Processos { get; set; } =
         [new ProcessoAgente(1234, "notepad.exe", 1, "PC\\ana", 20_000_000, 1.5, DateTimeOffset.Parse("2026-12-12T10:00:00Z"))];
     public IReadOnlyList<ServicoAgente> Servicos { get; set; } =
         [new ServicoAgente("Spooler", "Spooler de Impressão", EstadosServico.EmExecucao, InicializacoesServico.Automatica, true)];
-    public HelpDesk.Agent.Core.Sistema.ResultadoGerenciamento Resultado { get; set; } = new(true, "Feito.", EstadosServico.Parado);
+    public ResultadoGerenciamento Resultado { get; set; } = new(true, "Feito.", EstadosServico.Parado);
     public Exception? FalhaLista { get; set; }
 
     /// <summary>Segura a ação até ser liberado (para testar "uma por vez").</summary>
@@ -332,14 +332,14 @@ public sealed class GerenciadorDeTeste : HelpDesk.Agent.Core.Sistema.IGerenciado
 
     public IReadOnlyList<ServicoAgente> ListarServicos() => FalhaLista is { } e ? throw e : Servicos;
 
-    public HelpDesk.Agent.Core.Sistema.ResultadoGerenciamento EncerrarProcesso(int pid, string nome, DateTimeOffset? iniciadoEm)
+    public ResultadoGerenciamento EncerrarProcesso(int pid, string nome, DateTimeOffset? iniciadoEm)
     {
         Acoes.Enqueue($"{AcoesGerenciamento.EncerrarProcesso} {pid} {nome} {iniciadoEm:O}");
         Liberar.Wait(TimeSpan.FromSeconds(10));
         return Resultado;
     }
 
-    public HelpDesk.Agent.Core.Sistema.ResultadoGerenciamento AlterarServico(string nome, string acao)
+    public ResultadoGerenciamento AlterarServico(string nome, string acao)
     {
         Acoes.Enqueue($"{acao} {nome}");
         Liberar.Wait(TimeSpan.FromSeconds(10));
@@ -374,4 +374,22 @@ public sealed class CanalGerenciamentoDeTeste : HelpDesk.Agent.Communication.ICa
         }, TimeSpan.FromSeconds(10));
         return achado!;
     }
+}
+
+/// <summary>Arquivos que nunca são usados (testes do runtime que não tratam de arquivos).</summary>
+public sealed class ArquivosDeTeste : IArquivosSistema
+{
+    public IReadOnlyList<ItemPastaAgente> ListarUnidades() => [new ItemPastaAgente(@"C:\", true, null, null)];
+
+    public PastaLida ListarPasta(string caminho, int maximoItens) => new(caminho, [], 0);
+
+    public ArquivoAberto AbrirLeitura(string caminho) =>
+        new(new MemoryStream("conteudo"u8.ToArray()), caminho, 8, null);
+
+    public ArquivoAberto CriarParcial(string caminhoFinal, long tamanhoBytes) =>
+        new(new MemoryStream(), caminhoFinal, tamanhoBytes, caminhoFinal + ".parcial");
+
+    public string Concluir(ArquivoAberto parcial) => parcial.Caminho;
+
+    public void Descartar(ArquivoAberto parcial) => parcial.Dispose();
 }

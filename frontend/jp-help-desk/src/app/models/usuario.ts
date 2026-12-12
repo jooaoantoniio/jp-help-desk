@@ -15,6 +15,8 @@ export interface Usuario {
   acessoNaoAssistido: boolean;
   /** Pode encerrar processos e iniciar/parar/reiniciar serviços nos computadores com a trava local liberada (ADR-020). */
   gerenciamentoRemoto: boolean;
+  /** Pode ver pastas, baixar e enviar arquivos nos computadores com a trava local liberada (ADR-020). */
+  transferenciaArquivos: boolean;
 }
 
 export interface UsuarioCreateRequest {

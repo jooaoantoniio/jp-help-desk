@@ -29,6 +29,10 @@ public class AcessoNegadoException(string message)
 public class RegraNegocioException(string message)
     : AppException(message, StatusCodes.Status400BadRequest, "Regra de negócio violada");
 
+/// <summary>Conteúdo acima do limite (ex.: arquivo maior que 100 MB): 413, o mesmo que o Kestrel responde.</summary>
+public class ConteudoGrandeDemaisException(string message)
+    : AppException(message, StatusCodes.Status413PayloadTooLarge, "Conteúdo grande demais");
+
 /// <summary>O computador não respondeu a tempo a um pedido feito pelo canal do agente (HTTP 504).</summary>
 public class SemRespostaDoAgenteException(string message)
     : AppException(message, StatusCodes.Status504GatewayTimeout, "Sem resposta do computador");

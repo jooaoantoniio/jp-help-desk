@@ -31,6 +31,7 @@ describe('GerenciamentoDispositivo', () => {
     terminalRemotoHabilitado: false,
     acessoNaoAssistidoHabilitado: false,
     gerenciamentoRemotoHabilitado: true,
+    transferenciaArquivosHabilitado: false,
     sessoesWindows: [],
   };
 
