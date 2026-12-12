@@ -10,7 +10,7 @@ public partial class BarraSessaoTests
     private static BarraSessao Abrir(Action aoEncerrar)
     {
         Assert.SkipWhen(Process.GetCurrentProcess().SessionId == 0, "Sessão 0 não tem área de trabalho visível.");
-        return new BarraSessao("Ana Técnica", aoEncerrar);
+        return new BarraSessao(new OpcoesBarra("Ana Técnica"), aoEncerrar);
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public partial class BarraSessaoTests
         Assert.SkipWhen(Process.GetCurrentProcess().SessionId == 0, "Sessão 0 não tem área de trabalho visível.");
         var retiradas = 0;
         var encerradas = 0;
-        using var barra = new BarraSessao("Ana Técnica", () => encerradas++, () => Interlocked.Increment(ref retiradas));
+        using var barra = new BarraSessao(new OpcoesBarra("Ana Técnica"), () => encerradas++, () => Interlocked.Increment(ref retiradas));
         Assert.Contains("Ana Técnica está CONTROLANDO esta tela", TextosDosFilhos(barra.Janela));
 
         var soVer = FindWindowExW(barra.Janela, 0, "Button", "Só ver");
@@ -73,6 +73,18 @@ public partial class BarraSessaoTests
         Assert.Contains("Ana Técnica está vendo esta tela", TextosDosFilhos(barra.Janela));
         Assert.Equal("Acesso remoto: Ana Técnica está vendo esta tela", barra.Texto);
         Assert.True(IsWindowVisible(barra.Janela)); // a sessão continua, com a barra
+    }
+
+    [Fact]
+    public void Nao_assistido_diz_na_barra_que_foi_sem_pedir_licenca()
+    {
+        Assert.SkipWhen(Process.GetCurrentProcess().SessionId == 0, "Sessão 0 não tem área de trabalho visível.");
+        using var barra = new BarraSessao(new OpcoesBarra("Ana Técnica", NaoAssistido: true), () => { }, () => { });
+
+        Assert.Equal("Acesso remoto NÃO ASSISTIDO (sem pedir licença): Ana Técnica está CONTROLANDO esta tela", barra.Texto);
+        Assert.Contains(barra.Texto, TextosDosFilhos(barra.Janela));
+        Assert.NotEqual(0, FindWindowExW(barra.Janela, 0, "Button", "Encerrar"));
+        Assert.NotEqual(0, FindWindowExW(barra.Janela, 0, "Button", "Só ver"));
     }
 
     private static string TextosDosFilhos(nint janela)

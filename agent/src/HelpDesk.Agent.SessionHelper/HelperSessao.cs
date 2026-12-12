@@ -23,7 +23,7 @@ public sealed record RecursosHelper(
     Func<List<MonitorSessao>> Monitores,
     Func<int, ICapturaTela> AbrirCaptura,
     Func<int, int, int, int, ICodificadorVideo> CriarCodificador,
-    Func<string, Action, Action?, IBarraSessao> AbrirBarra,
+    Func<OpcoesBarra, Action, Action?, IBarraSessao> AbrirBarra,
     Func<MonitorSessao, IInjetorEntrada> CriarInjetor,
     TimeProvider Tempo)
 {
@@ -32,7 +32,7 @@ public sealed record RecursosHelper(
         CapturaTela.Monitores,
         indice => new CapturaTela(indice),
         (largura, altura, qps, kbps) => new CodificadorWindows(new CodificadorH264(largura, altura, qps, kbps)),
-        (nome, aoEncerrar, aoRetirarControle) => new BarraSessao(nome, aoEncerrar, aoRetirarControle),
+        (opcoes, aoEncerrar, aoRetirarControle) => new BarraSessao(opcoes, aoEncerrar, aoRetirarControle),
         monitor => new InjetorEntrada(monitor),
         TimeProvider.System);
 
@@ -121,7 +121,7 @@ public sealed class HelperSessao(CanalMensagens canal, RecursosHelper recursos)
         IBarraSessao barra;
         try
         {
-            barra = recursos.AbrirBarra(parametros.NomeTecnico.Trim(), () =>
+            barra = recursos.AbrirBarra(new OpcoesBarra(parametros.NomeTecnico.Trim(), parametros.NaoAssistido), () =>
             {
                 _encerradoPeloUsuario = true;
                 parada.Cancel();

@@ -4,7 +4,13 @@ namespace JpHelpDesk.Api.Models.Enums;
 public enum ModoSessaoRemota
 {
     /// <summary>O usuário da máquina permitiu na hora (pergunta "Permitir/Negar").</summary>
-    Assistido
+    Assistido,
+
+    /// <summary>
+    /// Sem pergunta (ADR-018): exige a permissão "Acesso não assistido" do técnico e a trava liberada na máquina.
+    /// A barra com o nome do técnico aparece do mesmo jeito.
+    /// </summary>
+    NaoAssistido
 }
 
 /// <summary>Situação de uma sessão de acesso remoto.</summary>

@@ -48,4 +48,8 @@ export class UsuarioService {
   alterarTerminalRemoto(id: number, permitido: boolean): Observable<Usuario> {
     return this.http.put<Usuario>(`${this.url}/${id}/terminal-remoto`, { permitido });
   }
+
+  alterarAcessoNaoAssistido(id: number, permitido: boolean): Observable<Usuario> {
+    return this.http.put<Usuario>(`${this.url}/${id}/acesso-nao-assistido`, { permitido });
+  }
 }

@@ -77,6 +77,12 @@
                   Terminal remoto
                 </span>
               }
+              @if (u.acessoNaoAssistido) {
+                <span class="badge terminal-permitido">
+                  <mat-icon aria-hidden="true">screen_share</mat-icon>
+                  Acesso não assistido
+                </span>
+              }
               @if (ehMobile()) {
                 <span class="badges">
                   <app-perfil-badge [perfil]="u.perfil" />
@@ -120,7 +126,14 @@
                     [attr.aria-pressed]="u.terminalRemoto">
                     <mat-icon>{{ u.terminalRemoto ? 'terminal' : 'code_off' }}</mat-icon>
                   </button>
+                  <button mat-icon-button type="button" (click)="alternarNaoAssistido(u)"
+                    [matTooltip]="u.acessoNaoAssistido ? 'Revogar acesso não assistido' : 'Permitir acesso não assistido'"
+                    [attr.aria-label]="(u.acessoNaoAssistido ? 'Revogar acesso não assistido de ' : 'Permitir acesso não assistido para ') + u.nome"
+                    [attr.aria-pressed]="u.acessoNaoAssistido">
+                    <mat-icon>{{ u.acessoNaoAssistido ? 'screen_share' : 'stop_screen_share' }}</mat-icon>
+                  </button>
                 } @else {
+                  <span class="acao-vazia" aria-hidden="true"></span>
                   <span class="acao-vazia" aria-hidden="true"></span>
                 }
                 @if (u.id === meuId()) {

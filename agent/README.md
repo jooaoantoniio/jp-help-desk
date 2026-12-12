@@ -14,7 +14,7 @@ Arquitetura e decisões: [docs/remote-management](../docs/remote-management/).
 | `src/HelpDesk.Agent.Diagnostics` | Execução do terminal remoto: PowerShell/CMD num Job Object (encerra o processo e os filhos), saída pela code page OEM |
 | `src/HelpDesk.Agent.SessionHelper` | Acesso remoto (Fase 4, em andamento): processo na sessão do usuário com captura DXGI, codificação H.264 (Media Foundation) e Named Pipe protegido com o serviço |
 | `src/HelpDesk.Agent.Communication` | Cliente HTTPS (registro, desafio-resposta, envio do inventário), `AgenteRuntime` (WSS/SignalR, heartbeat, reconexão, revogação, quando enviar o inventário), logs remotos, `TerminalRemoto` (trava local, limites, saída em lotes) |
-| `src/HelpDesk.Agent.Service` | Windows Service (`JpHelpDeskAgent`), log em arquivo e Event Log; comandos do instalador (`validar`, `configurar`, `remover-dados`), `terminal-remoto` e `sessao-helper` (uso interno do serviço) |
+| `src/HelpDesk.Agent.Service` | Windows Service (`JpHelpDeskAgent`), log em arquivo e Event Log; comandos do instalador (`validar`, `configurar`, `remover-dados`), `terminal-remoto`, `acesso-nao-assistido` e `sessao-helper` (uso interno do serviço) |
 | `installer/msi`, `installer/bundle` | Instalador WiX 7: MSI (serviço, recuperação, Event Log) e EXE (Burn) com tela em pt-BR |
 | `tests/HelpDesk.Agent.Tests` | Testes no Windows (CNG, registro, ACL, decisões do runtime, logs, normalização e coleta real do inventário) |
 
@@ -64,14 +64,14 @@ Os comandos rodam como **SYSTEM**:
 Cada comando fica no Event Log (Application, fonte "JP Help Desk Agent") e no log local, com id, shell e texto no
 início e status no fim. Regras e limitações: [ADR-014](../docs/remote-management/decisoes.md).
 
-## Acesso remoto (Fase 4, em andamento: ver e controlar prontos; não assistido na parte 4)
+## Acesso remoto (Fase 4, em andamento: assistido e não assistido prontos; área de trabalho segura na parte 4b)
 
 O serviço roda na sessão 0, que não tem tela. Para ver e controlar a tela do usuário, o serviço inicia o próprio
 executável na sessão do usuário: `JpHelpDesk.Agent.exe sessao-helper <pipe>`. Esse processo captura a tela, codifica
 em H.264 e entrega os quadros ao serviço por um Named Pipe protegido. Ele **não acessa a rede** e não deve ser
 executado à mão: sem o serviço do outro lado do pipe, ele encerra em 10 s.
 
-Como funciona hoje (assistido):
+Como funciona o acesso assistido:
 
 1. O técnico pede pela aba "Acesso remoto" com um motivo, escolhendo "Ver" ou "Ver e controlar".
 2. O serviço pergunta ao usuário logado por uma janela do Windows (Sim/Não, padrão Não), dizendo qual dos dois. Sem
@@ -89,8 +89,19 @@ Como funciona hoje (assistido):
 5. O fim pode vir do técnico, da barra, do navegador fechado ou da queda da conexão. A barra some e tudo fica no
    Event Log, no log local e na auditoria do servidor.
 
+**Acesso não assistido** (sem a pergunta ao usuário), para servidores ou computadores sem ninguém para permitir. Exige
+as duas chaves, como o terminal:
+
+| Chave | Quem liga | Como |
+|---|---|---|
+| Trava local nesta máquina | o administrador do computador | caixa "Liberar o acesso não assistido" no EXE, `ACESSO_NAO_ASSISTIDO=1` no EXE/MSI silencioso, ou `JpHelpDesk.Agent.exe acesso-nao-assistido habilitar` (`desabilitar`, `status`) |
+| Permissão do técnico | um ADMIN, na tela Usuários | botão "Permitir acesso não assistido" (retirar encerra na hora as sessões desse tipo em andamento) |
+
+O agente confere a trava de novo em cada pedido: o servidor sozinho não consegue liberar. A barra aparece do mesmo
+jeito, dizendo "Acesso remoto NÃO ASSISTIDO (sem pedir licença)", com "Só ver" e "Encerrar".
+
 Modelo de acesso (aceite do usuário ou trava local + permissão, barra sempre visível) e detalhes técnicos:
-[ADR-015, ADR-016 e ADR-017](../docs/remote-management/decisoes.md).
+[ADR-015 a ADR-018](../docs/remote-management/decisoes.md).
 
 ## Rodar em desenvolvimento (sem administrador)
 

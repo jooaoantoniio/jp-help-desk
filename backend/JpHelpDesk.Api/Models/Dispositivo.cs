@@ -48,6 +48,12 @@ public class Dispositivo
     /// </summary>
     public bool TerminalRemotoHabilitado { get; set; }
 
+    /// <summary>
+    /// Acesso remoto sem aceite liberado na própria máquina (instalador ACESSO_NAO_ASSISTIDO=1), informado pelo agente
+    /// a cada conexão (ADR-018). Só leitura para o servidor; o agente confere a trava de novo em cada pedido.
+    /// </summary>
+    public bool AcessoNaoAssistidoHabilitado { get; set; }
+
     public int? TokenRegistroId { get; set; }
     public TokenRegistroAgente? TokenRegistro { get; set; }
 }

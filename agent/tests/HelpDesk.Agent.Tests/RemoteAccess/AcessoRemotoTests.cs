@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using HelpDesk.Agent.Core.Configuracao;
 using HelpDesk.Agent.Core.Contratos;
 using HelpDesk.Agent.RemoteAccess;
 using HelpDesk.Agent.SessionHelper;
@@ -87,6 +88,7 @@ public class AcessoRemotoTests
         public int Iniciados;
         public volatile bool BarraAberta;
         public BarraFalsa? Barra;
+        public OpcoesBarra? OpcoesBarra;
         public InjetorDeTeste? Injetor;
         public ConcurrentQueue<bool> Chaves { get; } = new();
         public Task<int>? Execucao;
@@ -98,9 +100,10 @@ public class AcessoRemotoTests
                 () => [new MonitorSessao(0, @"\\.\DISPLAY1", 0, 0, 64, 48, true)],
                 _ => new CapturaFalsa(),
                 (_, _, _, _) => new CodificadorFalso(Chaves),
-                (_, aoEncerrar, aoRetirarControle) =>
+                (opcoes, aoEncerrar, aoRetirarControle) =>
                 {
                     BarraAberta = true;
+                    OpcoesBarra = opcoes;
                     return Barra = new BarraFalsa(aoEncerrar, aoRetirarControle, this);
                 },
                 _ => Injetor = new InjetorDeTeste(),
@@ -161,16 +164,24 @@ public class AcessoRemotoTests
         public void Dispose() => Descartada = true;
     }
 
+    /// <summary>Trava local do acesso não assistido (bloqueada, como numa instalação padrão).</summary>
+    private sealed class TravaFalsa() : TravaAcessoNaoAssistido(null!)
+    {
+        public volatile bool Liberada;
+        public override bool Liberado() => Liberada;
+    }
+
     private sealed class Cenario
     {
         public AmbienteFalso Ambiente { get; } = new();
+        public TravaFalsa Trava { get; } = new();
         public Lancador Lancador { get; } = new();
         public VideoFalso Video { get; } = new();
         public CanalSessoesDeTeste Canal { get; } = new();
         public CancellationTokenSource Conexao { get; } = new();
         public AcessoRemoto Acesso { get; }
 
-        public Cenario() => Acesso = new AcessoRemoto(Ambiente, Lancador, _ => Video, TimeProvider.System, NullLogger<AcessoRemoto>.Instance);
+        public Cenario() => Acesso = new AcessoRemoto(Ambiente, Trava, Lancador, _ => Video, TimeProvider.System, NullLogger<AcessoRemoto>.Instance);
 
         public void Receber(SessaoRemotaAgente? pedido = null) => Acesso.Receber(pedido ?? Pedido, Canal, Conexao.Token);
 
@@ -249,6 +260,63 @@ public class AcessoRemotoTests
         c.Ambiente.Segurar.SetResult();
         c.Acesso.Encerrar(Pedido.SessaoId);
         await c.FinalAsync();
+    }
+
+    // ---------- Não assistido (ADR-018) ----------
+
+    [Fact]
+    public async Task Nao_assistido_com_a_trava_local_bloqueada_e_recusado_sem_perguntar_nem_abrir_o_helper()
+    {
+        var c = new Cenario(); // trava bloqueada (padrão da instalação)
+
+        c.Receber(Pedido with { NaoAssistido = true, Controle = true });
+        var final = await c.FinalAsync();
+
+        Assert.Equal([StatusSessaoAgente.Recusada], c.Canal.Status);
+        Assert.Contains("trava local", final.Mensagem);
+        Assert.Empty(c.Ambiente.Perguntas);
+        Assert.Equal(0, c.Lancador.Iniciados);
+        Assert.Empty(c.Canal.Sinais);
+    }
+
+    [Fact]
+    public async Task Nao_assistido_liberado_nao_pergunta_mas_a_barra_aparece_e_diz_que_foi_sem_aceite()
+    {
+        var c = new Cenario();
+        c.Trava.Liberada = true;
+
+        c.Receber(Pedido with { NaoAssistido = true, Controle = true });
+        await Esperar.AteAsync(() => c.Canal.Sinais.Any(s => s.Tipo == TiposSinal.Oferta), Limite);
+
+        Assert.Equal([StatusSessaoAgente.Conectando], c.Canal.Status); // sem AGUARDANDO_ACEITE
+        Assert.Empty(c.Ambiente.Perguntas);
+        Assert.True(c.Lancador.BarraAberta);
+        Assert.Equal(new OpcoesBarra("Ana Técnica", NaoAssistido: true), c.Lancador.OpcoesBarra);
+        Assert.True(c.Lancador.Barra!.TemSoVer); // o usuário pode tirar o controle e encerrar, como no assistido
+
+        c.Video.Conectar();
+        await c.EsperarStatusAsync(StatusSessaoAgente.Ativa);
+        c.Lancador.Barra.ClicarEncerrar();
+        var final = await c.FinalAsync();
+        Assert.Equal(StatusSessaoAgente.Encerrada, final.Status);
+        Assert.Equal(@"EMPRESA\joao", final.UsuarioLocal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Pedido_assistido_pergunta_mesmo_com_a_trava_liberada(bool controle)
+    {
+        var c = new Cenario();
+        c.Trava.Liberada = true;
+        c.Ambiente.Resposta = RespostaAceite.Negado;
+
+        c.Receber(Pedido with { Controle = controle });
+        var final = await c.FinalAsync();
+
+        Assert.Single(c.Ambiente.Perguntas);
+        Assert.Equal([StatusSessaoAgente.AguardandoAceite, StatusSessaoAgente.Recusada], c.Canal.Status);
+        Assert.Equal(0, c.Lancador.Iniciados); // negado: nada foi aberto
     }
 
     // ---------- Sessão aceita ----------

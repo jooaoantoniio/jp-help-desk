@@ -60,6 +60,7 @@ public sealed class AgenteRuntime(
     IInformacoesSistema sistema,
     IColetorInventario coletorInventario,
     TerminalRemoto terminal,
+    TravaAcessoNaoAssistido travaNaoAssistido,
     IAcessoRemoto acessoRemoto,
     FilaLogsRemotos filaLogs,
     ITransporteAgente transporte,
@@ -85,6 +86,7 @@ public sealed class AgenteRuntime(
 
     /// <summary>Último estado da trava do terminal informado ao servidor (reenvia a identificação se mudar).</summary>
     private bool _terminalInformado;
+    private bool _naoAssistidoInformado;
 
     public SituacaoAgente Situacao { get; private set; } = SituacaoAgente.Iniciando;
     public Guid? DispositivoId { get; private set; }
@@ -360,8 +362,8 @@ public sealed class AgenteRuntime(
                 await InvocarAsync<DateTimeOffset>(conexao, ProtocoloAgente.MetodosHub.Heartbeat, ct);
                 proximoHeartbeat = tempo.GetUtcNow() + intervaloHeartbeat;
 
-                // Trava do terminal alterada na máquina ("terminal-remoto habilitar/desabilitar"): o painel acompanha.
-                if (terminal.Liberado() != _terminalInformado)
+                // Trava alterada na máquina ("terminal-remoto" / "acesso-nao-assistido" habilitar/desabilitar): o painel acompanha.
+                if (terminal.Liberado() != _terminalInformado || travaNaoAssistido.Liberado() != _naoAssistidoInformado)
                 {
                     await InformarIdentificacaoAsync(conexao, ct);
                 }
@@ -438,13 +440,21 @@ public sealed class AgenteRuntime(
     private async Task InformarIdentificacaoAsync(HubConnection conexao, CancellationToken ct)
     {
         var liberado = terminal.Liberado();
-        await InvocarAsync(conexao, ProtocoloAgente.MetodosHub.AtualizarIdentificacao, sistema.Obter() with { TerminalRemoto = liberado }, ct);
+        var naoAssistido = travaNaoAssistido.Liberado();
+        await InvocarAsync(conexao, ProtocoloAgente.MetodosHub.AtualizarIdentificacao,
+            sistema.Obter() with { TerminalRemoto = liberado, AcessoNaoAssistido = naoAssistido }, ct);
         if (liberado != _terminalInformado || ConexoesEstabelecidas == 1)
         {
             logger.LogInformation("Terminal remoto {Estado} neste computador.", liberado ? "liberado" : "não liberado");
         }
 
+        if (naoAssistido != _naoAssistidoInformado || ConexoesEstabelecidas == 1)
+        {
+            logger.LogInformation("Acesso remoto não assistido {Estado} neste computador.", naoAssistido ? "liberado" : "não liberado");
+        }
+
         _terminalInformado = liberado;
+        _naoAssistidoInformado = naoAssistido;
     }
 
     private async Task EncerrarVidaConexaoAsync()

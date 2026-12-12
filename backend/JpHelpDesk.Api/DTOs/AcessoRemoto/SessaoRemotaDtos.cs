@@ -24,6 +24,12 @@ public class IniciarSessaoRemotaRequest
     /// nenhuma (ADR-017).
     /// </summary>
     public bool Controle { get; set; }
+
+    /// <summary>
+    /// Sem a pergunta ao usuário (ADR-018). Exige a permissão "Acesso não assistido" e o computador com a trava
+    /// local liberada; a barra com o nome do técnico aparece do mesmo jeito.
+    /// </summary>
+    public bool NaoAssistido { get; set; }
 }
 
 /// <summary>Sinalização WebRTC (do navegador para o agente, ou do agente para o navegador).</summary>
@@ -88,7 +94,8 @@ public record SessaoRemotaResponse(
 // ---------- Agente (hub /hubs/agentes) ----------
 
 /// <summary>Mensagem "IniciarSessaoRemota" (espelha HelpDesk.Agent.Core.Contratos.SessaoRemotaAgente).</summary>
-public record SessaoParaAgente(Guid SessaoId, string NomeTecnico, string Motivo, IReadOnlyList<ServidorIceResponse> ServidoresIce, bool Controle);
+public record SessaoParaAgente(Guid SessaoId, string NomeTecnico, string Motivo, IReadOnlyList<ServidorIceResponse> ServidoresIce, bool Controle,
+    bool NaoAssistido);
 
 /// <summary>Mensagem "SinalSessaoRemota" (espelha HelpDesk.Agent.Core.Contratos.SinalSessaoRemota).</summary>
 public record SinalParaAgente(Guid SessaoId, string Tipo, string? Sdp, string? Candidato, string? SdpMid, int? SdpMLineIndex);

@@ -11,6 +11,8 @@ export interface Usuario {
   atualizadoEm: string | null;
   /** Permissão "Terminal remoto" (concedida por ADMIN a ADMIN/TECNICO). */
   terminalRemoto: boolean;
+  /** Pode ver e controlar sem a pergunta ao usuário, nos computadores com a trava local liberada (ADR-018). */
+  acessoNaoAssistido: boolean;
 }
 
 export interface UsuarioCreateRequest {

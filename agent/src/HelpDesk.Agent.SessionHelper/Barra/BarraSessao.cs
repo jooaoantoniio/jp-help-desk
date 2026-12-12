@@ -27,11 +27,14 @@ public sealed partial class BarraSessao : IBarraSessao
     private const int IdSoVer = 2;
     private const int LarguraBase = 560;
     private const int LarguraBaseControle = 700;
+    /// <summary>"NÃO ASSISTIDO (sem pedir licença)" a mais no texto.</summary>
+    private const int LarguraExtraNaoAssistido = 260;
     private const int AlturaBase = 44;
     private const uint CorFundo = 0x0010_4C0F; // BGR de #0f4c81 (cor do HelpDesk)
     private const uint CorTexto = 0x00FF_FFFF;
 
     private readonly string _nome;
+    private readonly bool _naoAssistido;
     private readonly Action _aoEncerrar;
     private readonly Action? _aoRetirarControle;
     private readonly string _classe = PrefixoClasse + Guid.NewGuid().ToString("N");
@@ -48,15 +51,16 @@ public sealed partial class BarraSessao : IBarraSessao
     private int _controleRetirado;
     private volatile bool _fechando;
 
-    /// <param name="nomeTecnico">Mostrado na barra.</param>
+    /// <param name="opcoes">Nome do técnico (mostrado na barra) e se o acesso foi sem aceite.</param>
     /// <param name="aoEncerrar">Chamado (uma vez, da thread da barra) quando o usuário clica "Encerrar".</param>
     /// <param name="aoRetirarControle">
     /// Com valor, o técnico pode controlar: a barra diz "está controlando" e mostra "Só ver", que chama esta ação (uma vez).
     /// </param>
     /// <exception cref="BarraIndisponivelException">Não foi possível criar a janela (ex.: sem área de trabalho).</exception>
-    public BarraSessao(string nomeTecnico, Action aoEncerrar, Action? aoRetirarControle = null)
+    public BarraSessao(OpcoesBarra opcoes, Action aoEncerrar, Action? aoRetirarControle = null)
     {
-        _nome = nomeTecnico;
+        _nome = opcoes.NomeTecnico;
+        _naoAssistido = opcoes.NaoAssistido;
         _aoEncerrar = aoEncerrar;
         _aoRetirarControle = aoRetirarControle;
         _procedimento = Procedimento;
@@ -80,7 +84,7 @@ public sealed partial class BarraSessao : IBarraSessao
     private bool Controlando => _aoRetirarControle is not null && Volatile.Read(ref _controleRetirado) == 0;
 
     internal string TextoPara(bool controlando) =>
-        $"Acesso remoto: {_nome} está {(controlando ? "CONTROLANDO" : "vendo")} esta tela";
+        $"Acesso remoto{(_naoAssistido ? " NÃO ASSISTIDO (sem pedir licença)" : "")}: {_nome} está {(controlando ? "CONTROLANDO" : "vendo")} esta tela";
 
     private void Executar()
     {
@@ -134,7 +138,8 @@ public sealed partial class BarraSessao : IBarraSessao
 
         var dpi = (int)GetDpiForSystem();
         int Escala(int valor) => valor * dpi / 96;
-        var (largura, altura) = (Escala(_aoRetirarControle is null ? LarguraBase : LarguraBaseControle), Escala(AlturaBase));
+        var (largura, altura) = (Escala((_aoRetirarControle is null ? LarguraBase : LarguraBaseControle) + (_naoAssistido ? LarguraExtraNaoAssistido : 0)),
+            Escala(AlturaBase));
         var x = (GetSystemMetrics(SmCxScreen) - largura) / 2;
 
         _janela = CreateWindowExW(WsExTopmost | WsExToolWindow | WsExNoActivate, _classe, "JP Help Desk — acesso remoto",
@@ -389,3 +394,8 @@ public sealed partial class BarraSessao : IBarraSessao
     [LibraryImport("gdi32.dll")]
     private static partial uint SetBkColor(nint dc, uint cor);
 }
+
+/// <summary>O que a barra mostra além dos botões.</summary>
+/// <param name="NomeTecnico">Quem está na tela.</param>
+/// <param name="NaoAssistido">Acesso sem a pergunta ao usuário (ADR-018): a barra diz isso.</param>
+public sealed record OpcoesBarra(string NomeTecnico, bool NaoAssistido = false);

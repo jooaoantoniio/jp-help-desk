@@ -42,4 +42,7 @@ public static class AcoesAuditoria
     public const string SessaoRemotaRecusada = "SESSAO_REMOTA_RECUSADA";
     public const string SessaoRemotaEncerrada = "SESSAO_REMOTA_ENCERRADA";
     public const string SessaoRemotaControleRetirado = "SESSAO_REMOTA_CONTROLE_RETIRADO";
+    public const string SessaoRemotaIniciadaSemAceite = "SESSAO_REMOTA_INICIADA_SEM_ACEITE";
+    public const string PermissaoAcessoNaoAssistidoConcedida = "PERMISSAO_ACESSO_NAO_ASSISTIDO_CONCEDIDA";
+    public const string PermissaoAcessoNaoAssistidoRevogada = "PERMISSAO_ACESSO_NAO_ASSISTIDO_REVOGADA";
 }

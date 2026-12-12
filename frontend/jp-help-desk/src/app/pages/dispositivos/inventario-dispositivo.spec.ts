@@ -25,6 +25,7 @@ describe('InventarioDispositivo', () => {
     revogadoEm: null,
     impressaoDigitalChave: 'AB'.repeat(32),
     terminalRemotoHabilitado: false,
+    acessoNaoAssistidoHabilitado: false,
   };
 
   const inventario: Inventario = {

@@ -18,15 +18,20 @@ public sealed record OlaHelper(int ProcessoId, int SessaoId, IReadOnlyList<Monit
 /// O usuário permitiu mouse e teclado (o pedido dizia "ver e controlar"). Sem isso, eventos de entrada são ignorados
 /// e a barra diz "está vendo"; com isso, diz "está controlando" e ganha o botão "Só ver" (ADR-017).
 /// </param>
-public sealed record ParametrosTransmissao(int Monitor, int LarguraMaxima, int QuadrosPorSegundo, int TaxaKbps, string NomeTecnico, bool Controle = false)
+/// <param name="NaoAssistido">
+/// Acesso sem a pergunta ao usuário (trava local + permissão do técnico, ADR-018): a barra diz "não assistido" para
+/// quem estiver na tela saber que ninguém pediu licença a ele.
+/// </param>
+public sealed record ParametrosTransmissao(int Monitor, int LarguraMaxima, int QuadrosPorSegundo, int TaxaKbps, string NomeTecnico,
+    bool Controle = false, bool NaoAssistido = false)
 {
     public const int LarguraMaximaPadrao = 1920;
     public const int QuadrosPorSegundoPadrao = 15;
     public const int TaxaKbpsPadrao = 2500;
     public const int MaximoCaracteresNome = 100;
 
-    public static ParametrosTransmissao Padrao(string nomeTecnico, bool controle = false) =>
-        new(0, LarguraMaximaPadrao, QuadrosPorSegundoPadrao, TaxaKbpsPadrao, nomeTecnico, controle);
+    public static ParametrosTransmissao Padrao(string nomeTecnico, bool controle = false, bool naoAssistido = false) =>
+        new(0, LarguraMaximaPadrao, QuadrosPorSegundoPadrao, TaxaKbpsPadrao, nomeTecnico, controle, naoAssistido);
 
     /// <summary>Limites aceitos pelo helper (o serviço não deve pedir fora disso; se pedir, é recusado).</summary>
     public string? Validar() =>

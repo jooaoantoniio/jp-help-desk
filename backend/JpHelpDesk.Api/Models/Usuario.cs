@@ -17,6 +17,13 @@ public class Usuario
     /// </summary>
     public bool TerminalRemoto { get; set; }
 
+    /// <summary>
+    /// Permissão "Acesso não assistido" (Remote Management, Fase 4 — ADR-018): ver e controlar sem a pergunta ao
+    /// usuário da máquina, só em computadores com a trava local liberada. Concedida por um ADMIN, individualmente,
+    /// a ADMIN ou TECNICO; desligada por padrão.
+    /// </summary>
+    public bool AcessoNaoAssistido { get; set; }
+
     public DateTimeOffset CriadoEm { get; set; }
     public DateTimeOffset? AtualizadoEm { get; set; }
 

@@ -63,10 +63,12 @@ public class UsuarioService(
         usuario.Email = email;
         usuario.Perfil = novoPerfil;
 
-        // Perfil USUARIO não usa o terminal remoto: a permissão não fica "guardada" para uma promoção futura.
+        // Perfil USUARIO não usa o terminal nem o acesso não assistido: as permissões não ficam "guardadas" para uma
+        // promoção futura.
         if (novoPerfil == PerfilUsuario.Usuario)
         {
             usuario.TerminalRemoto = false;
+            usuario.AcessoNaoAssistido = false;
         }
 
         usuario.AtualizadoEm = timeProvider.GetUtcNow();

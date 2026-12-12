@@ -2,9 +2,10 @@ using HelpDesk.Agent.Core.Armazenamento;
 
 namespace HelpDesk.Agent.Core.Configuracao;
 
-/// <summary>Valores informados no instalador (SERVIDOR_URL, TOKEN_REGISTRO e TERMINAL_REMOTO).</summary>
+/// <summary>Valores informados no instalador (SERVIDOR_URL, TOKEN_REGISTRO, TERMINAL_REMOTO e ACESSO_NAO_ASSISTIDO).</summary>
 /// <param name="TerminalRemoto">null = não informado (mantém o valor atual; numa instalação nova, desligado).</param>
-public record DadosInstalador(string? ServidorUrl, string? TokenRegistro, bool? TerminalRemoto = null);
+/// <param name="AcessoNaoAssistido">null = não informado (mantém o valor atual; numa instalação nova, desligado).</param>
+public record DadosInstalador(string? ServidorUrl, string? TokenRegistro, bool? TerminalRemoto = null, bool? AcessoNaoAssistido = null);
 
 /// <summary>
 /// Grava no agent.json o que o instalador recebeu. Chamado pelo MSI (<c>JpHelpDesk.Agent.exe configurar</c>)
@@ -17,14 +18,15 @@ public static class ConfiguracaoInstalador
     /// Um endereço novo faz o runtime registrar o computador de novo.</para>
     /// <para>O endereço é validado aqui (https obrigatório) para a instalação falhar já, com o motivo,
     /// em vez de deixar um agente instalado que nunca conecta.</para>
-    /// <para>Só TERMINAL_REMOTO (atualização que liga/desliga o terminal) também é aceito, desde que já exista configuração.</para>
+    /// <para>Só TERMINAL_REMOTO ou ACESSO_NAO_ASSISTIDO (atualização que liga/desliga uma trava) também é aceito, desde
+    /// que já exista configuração.</para>
     /// </remarks>
     /// <exception cref="ConfiguracaoInvalidaException">Nada informado, endereço ausente ou inseguro.</exception>
     public static void Aplicar(DadosInstalador dados, string caminhoConfiguracao, bool permitirHttpLocal)
     {
         var servidor = Normalizar(dados.ServidorUrl);
         var token = Normalizar(dados.TokenRegistro);
-        if (servidor is null && token is null && dados.TerminalRemoto is null)
+        if (servidor is null && token is null && dados.TerminalRemoto is null && dados.AcessoNaoAssistido is null)
         {
             throw new ConfiguracaoInvalidaException("Informe o endereço do servidor e/ou o token de instalação.");
         }
@@ -38,7 +40,8 @@ public static class ConfiguracaoInstalador
         ArquivoJson.GravarAtomico(caminhoConfiguracao, new ConfiguracaoAgente(
             servidorFinal,
             token ?? atual?.TokenRegistro,
-            dados.TerminalRemoto ?? atual?.TerminalRemoto ?? false));
+            dados.TerminalRemoto ?? atual?.TerminalRemoto ?? false,
+            dados.AcessoNaoAssistido ?? atual?.AcessoNaoAssistido ?? false));
     }
 
     /// <summary>Liga/desliga o terminal remoto numa instalação existente (comando <c>terminal-remoto</c>).</summary>
@@ -48,6 +51,15 @@ public static class ConfiguracaoInstalador
         var atual = LerSeExistir(caminhoConfiguracao)
             ?? throw new ConfiguracaoInvalidaException($"Agente não configurado ({caminhoConfiguracao}). Instale-o antes.");
         ArquivoJson.GravarAtomico(caminhoConfiguracao, atual with { TerminalRemoto = habilitado });
+    }
+
+    /// <summary>Liga/desliga o acesso não assistido numa instalação existente (comando <c>acesso-nao-assistido</c>).</summary>
+    /// <exception cref="ConfiguracaoInvalidaException">Agente não configurado.</exception>
+    public static void DefinirAcessoNaoAssistido(string caminhoConfiguracao, bool habilitado)
+    {
+        var atual = LerSeExistir(caminhoConfiguracao)
+            ?? throw new ConfiguracaoInvalidaException($"Agente não configurado ({caminhoConfiguracao}). Instale-o antes.");
+        ArquivoJson.GravarAtomico(caminhoConfiguracao, atual with { AcessoNaoAssistido = habilitado });
     }
 
     private static ConfiguracaoAgente? LerSeExistir(string caminhoConfiguracao)

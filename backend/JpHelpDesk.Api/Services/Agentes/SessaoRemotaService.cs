@@ -24,6 +24,9 @@ public interface ISessaoRemotaService
 
     Task<ResultadoPaginado<SessaoRemotaResponse>> ListarAsync(Guid dispositivoId, PaginacaoQuery paginacao, CancellationToken cancellationToken);
 
+    /// <summary>A permissão "Acesso não assistido" do técnico foi retirada: as sessões dele nesse modo acabam agora.</summary>
+    Task EncerrarNaoAssistidasDoUsuarioAsync(int usuarioId, string mensagem, string? ip, CancellationToken cancellationToken);
+
     // ---------- Agente (hub /hubs/agentes) ----------
 
     Task AtualizarPeloAgenteAsync(Guid dispositivoId, AtualizacaoSessaoAgente atualizacao, CancellationToken cancellationToken);
@@ -38,7 +41,7 @@ public interface ISessaoRemotaService
 }
 
 /// <summary>
-/// Acesso remoto assistido (Remote Management, Fase 4 — ADR-015/ADR-016). O servidor nunca vê a tela: ele registra a
+/// Acesso remoto assistido e não assistido (Remote Management, Fase 4 — ADR-015 a ADR-018). O servidor nunca vê a tela: ele registra a
 /// sessão, repassa a sinalização WebRTC só entre as duas conexões donas da sessão (o técnico que pediu e o agente que
 /// recebeu) e audita início, resposta do usuário e fim.
 /// </summary>
@@ -94,6 +97,22 @@ public class SessaoRemotaService(
             throw new RegraNegocioException("Dispositivo revogado não aceita acesso remoto.");
         }
 
+        // Não assistido: duas chaves — a permissão do técnico (aqui) e a trava local na máquina (informada pelo agente
+        // e conferida de novo por ele no pedido).
+        if (request.NaoAssistido)
+        {
+            if (!PermissaoAcessoNaoAssistidoService.PodeUsar(usuario))
+            {
+                throw new AcessoNegadoException("Você não tem a permissão 'Acesso não assistido'. Peça a um administrador.");
+            }
+
+            if (!dispositivo.AcessoNaoAssistidoHabilitado)
+            {
+                throw new RegraNegocioException(
+                    "Este computador não liberou o acesso não assistido (trava local no agente). Peça o acesso com o aceite do usuário.");
+            }
+        }
+
         var emAndamento = await sessoes.ObterEmAndamentoAsync(dispositivoId, cancellationToken);
         if (emAndamento is not null && !await ExpirarSeAbandonadaAsync(emAndamento, cancellationToken))
         {
@@ -111,7 +130,7 @@ public class SessaoRemotaService(
             Dispositivo = dispositivo,
             UsuarioId = usuario.Id,
             Usuario = usuario,
-            Modo = ModoSessaoRemota.Assistido,
+            Modo = request.NaoAssistido ? ModoSessaoRemota.NaoAssistido : ModoSessaoRemota.Assistido,
             Status = StatusSessaoRemota.Solicitada,
             Motivo = motivo,
             Controle = request.Controle,
@@ -133,12 +152,13 @@ public class SessaoRemotaService(
         }
 
         await auditoria.RegistrarAsync(AcoesAuditoria.SessaoRemotaSolicitada,
-            $"Acesso remoto assistido ({DescreverModo(sessao)}) a '{dispositivo.Hostname}' pedido por {usuario.Nome}. Motivo: {Resumir(motivo, 300)}",
+            $"Acesso remoto {DescreverTipo(sessao)} ({DescreverModo(sessao)}) a '{dispositivo.Hostname}' pedido por {usuario.Nome}. Motivo: {Resumir(motivo, 300)}",
             usuario.Id, dispositivoId, ip, cancellationToken);
 
         var servidores = servidoresIce.Para(sessao.Id);
         await hubAgentes.Clients.Client(conexaoAgente).SendAsync(MensagemIniciarSessao,
-            new SessaoParaAgente(sessao.Id, usuario.Nome, motivo, servidores, sessao.Controle), cancellationToken);
+            new SessaoParaAgente(sessao.Id, usuario.Nome, motivo, servidores, sessao.Controle, sessao.Modo == ModoSessaoRemota.NaoAssistido),
+            cancellationToken);
 
         // A conexão pode ter caído entre a escolha e o envio: aí ninguém vai responder.
         if (!conexoes.EstaConectada(dispositivoId, conexaoAgente))
@@ -188,6 +208,16 @@ public class SessaoRemotaService(
         return (await sessoes.ListarAsync(dispositivoId, paginacao, cancellationToken)).Map(SessaoRemotaResponse.FromEntity);
     }
 
+    public async Task EncerrarNaoAssistidasDoUsuarioAsync(int usuarioId, string mensagem, string? ip, CancellationToken cancellationToken)
+    {
+        foreach (var sessao in await sessoes.ListarNaoAssistidasEmAndamentoAsync(usuarioId, cancellationToken))
+        {
+            await FinalizarAsync(sessao, StatusSessaoRemota.Encerrada, mensagem, ip, cancellationToken);
+            await AvisarAgenteEncerramentoAsync(sessao, cancellationToken);
+            logger.LogWarning("Sessão remota não assistida {SessaoId} encerrada: permissão do usuário {UsuarioId} retirada.", sessao.Id, usuarioId);
+        }
+    }
+
     // ---------- Agente ----------
 
     public async Task AtualizarPeloAgenteAsync(Guid dispositivoId, AtualizacaoSessaoAgente atualizacao, CancellationToken cancellationToken)
@@ -223,6 +253,14 @@ public class SessaoRemotaService(
             case StatusSessaoRemota.AguardandoAceite:
                 sessao.Status = novo;
                 await sessoes.SalvarAlteracoesAsync(cancellationToken);
+                break;
+
+            case StatusSessaoRemota.Conectando when sessao.Modo == ModoSessaoRemota.NaoAssistido:
+                sessao.Status = novo; // ninguém aceitou: AceitaEm fica vazio
+                await sessoes.SalvarAlteracoesAsync(cancellationToken);
+                await auditoria.RegistrarAsync(AcoesAuditoria.SessaoRemotaIniciadaSemAceite,
+                    $"Acesso remoto NÃO ASSISTIDO ({DescreverModo(sessao)}) de {sessao.Usuario.Nome} a '{sessao.Dispositivo.Hostname}' iniciado sem pergunta. Na tela: {local}.",
+                    null, sessao.DispositivoId, null, cancellationToken);
                 break;
 
             case StatusSessaoRemota.Conectando:
@@ -306,6 +344,8 @@ public class SessaoRemotaService(
     }
 
     private static string DescreverModo(SessaoRemota sessao) => sessao.Controle ? "ver e controlar" : "só ver";
+
+    private static string DescreverTipo(SessaoRemota sessao) => sessao.Modo == ModoSessaoRemota.NaoAssistido ? "NÃO ASSISTIDO" : "assistido";
 
     private async Task<Usuario> ObterTecnicoAsync(int usuarioId, CancellationToken cancellationToken)
     {

@@ -275,6 +275,9 @@ namespace JpHelpDesk.Api.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("AcessoNaoAssistidoHabilitado")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Arquitetura")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -690,6 +693,9 @@ namespace JpHelpDesk.Api.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("AcessoNaoAssistido")
+                        .HasColumnType("bit");
 
                     b.Property<bool>("Ativo")
                         .HasColumnType("bit");

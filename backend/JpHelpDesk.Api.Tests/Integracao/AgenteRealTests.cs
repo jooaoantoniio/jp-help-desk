@@ -233,6 +233,45 @@ public class AgenteRealTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Trava_do_acesso_nao_assistido_chega_ao_painel_e_independe_da_do_terminal()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api, heartbeatSegundos: 1, terminal: true);
+        await EsperarTerminalAsync(agente, liberado: true);
+        Assert.False((await agente.ObterComoEquipeAsync()).GetProperty("acessoNaoAssistidoHabilitado").GetBoolean());
+
+        agente.Configuracao.Atual = agente.Configuracao.Atual with { AcessoNaoAssistido = true };
+        await Esperar.AteAsync(async () => (await agente.ObterComoEquipeAsync()).GetProperty("acessoNaoAssistidoHabilitado").GetBoolean(),
+            segundos: 15);
+        Assert.True((await agente.ObterComoEquipeAsync()).GetProperty("terminalRemotoHabilitado").GetBoolean());
+
+        agente.Configuracao.Atual = agente.Configuracao.Atual with { AcessoNaoAssistido = false };
+        await Esperar.AteAsync(async () => !(await agente.ObterComoEquipeAsync()).GetProperty("acessoNaoAssistidoHabilitado").GetBoolean(),
+            segundos: 15);
+    }
+
+    [Fact]
+    public async Task Pedido_nao_assistido_com_controle_chega_ao_agente_real_com_os_dois_campos()
+    {
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api, heartbeatSegundos: 1);
+        agente.Configuracao.Atual = agente.Configuracao.Atual with { AcessoNaoAssistido = true };
+        await Esperar.AteAsync(async () => agente.Runtime.DispositivoId is not null
+            && (await agente.ObterComoEquipeAsync()).GetProperty("acessoNaoAssistidoHabilitado").GetBoolean(), segundos: 15);
+        var (tecnicoId, email) = await api.CriarUsuarioAsync("TECNICO");
+        var admin = await api.ClienteComoAsync(ApiFactory.Admin);
+        await (await admin.PutAsJsonAsync($"/api/usuarios/{tecnicoId}/acesso-nao-assistido", new { permitido = true })).EsperarAsync(HttpStatusCode.OK);
+        await using var tecnico = await TecnicoAcessoRemoto.ConectarAsync(api, email);
+
+        var iniciada = await tecnico.Conexao.InvokeAsync<JsonElement>("IniciarSessao",
+            new { dispositivoId = agente.Runtime.DispositivoId, motivo = "Contrato do não assistido", controle = true, naoAssistido = true });
+
+        await Esperar.AteAsync(() => Task.FromResult(agente.AcessoRemoto.Pedido is not null));
+        var pedido = agente.AcessoRemoto.Pedido!;
+        Assert.Equal(iniciada.GetProperty("sessao").GetProperty("id").GetGuid(), pedido.SessaoId);
+        Assert.True(pedido.NaoAssistido);
+        Assert.True(pedido.Controle);
+    }
+
+    [Fact]
     public async Task Cancelamento_pelo_tecnico_encerra_o_processo_no_agente_real()
     {
         await using var agente = await AgenteEmExecucao.IniciarAsync(api, terminal: true);
@@ -315,7 +354,8 @@ public class AgenteRealTests(ApiFactory api)
                     AtrasoMaximoReconexaoSegundos = 0.5
                 },
                 Configuracao, Estado, new ProvedorChaveMemoria(), new SistemaFixo(), Coletor,
-                new TerminalRemoto(Configuracao, Processo, TimeProvider.System, NullLogger<TerminalRemoto>.Instance), AcessoRemoto, Logs,
+                new TerminalRemoto(Configuracao, Processo, TimeProvider.System, NullLogger<TerminalRemoto>.Instance),
+                new TravaAcessoNaoAssistido(Configuracao), AcessoRemoto, Logs,
                 new TransporteTestServer(api), TimeProvider.System, NullLogger<AgenteRuntime>.Instance);
             Runtime.SituacaoAlterada += s => { lock (_historico) { _historico.Add(s); } };
         }

@@ -6,6 +6,8 @@
     TOKEN_REGISTRO  token de instalação gerado na tela "Dispositivos" (oculto no log)
     TERMINAL_REMOTO 1 = libera o terminal remoto nesta máquina; 0 = bloqueia; omitido = mantém (novo: bloqueado).
                     Trava local (ADR-014): o servidor não consegue ligar sozinho.
+    ACESSO_NAO_ASSISTIDO 1 = libera o acesso remoto sem pedir licença ao usuário; 0 = bloqueia; omitido = mantém
+                    (novo: bloqueado). Trava local (ADR-018), mesmo padrão do terminal.
 
   Ex.: msiexec /i JpHelpDeskAgent.msi SERVIDOR_URL=https://helpdesk.empresa.com TOKEN_REGISTRO=jpa_... /qn
 
@@ -36,6 +38,7 @@
     <Property Id="SERVIDOR_URL" Secure="yes" />
     <Property Id="TOKEN_REGISTRO" Secure="yes" Hidden="yes" />
     <Property Id="TERMINAL_REMOTO" Secure="yes" />
+    <Property Id="ACESSO_NAO_ASSISTIDO" Secure="yes" />
 
     <!-- Primeira instalação precisa dos dois; atualização e reparo mantêm o agent.json atual.
          (FindRelatedProducts roda antes das LaunchConditions: WIX_UPGRADE_DETECTED já está definido.) -->
@@ -95,7 +98,7 @@
     -->
     <Property Id="ConfigurarAgente" Hidden="yes" />
     <SetProperty Id="ConfigurarAgente"
-                 Value="&quot;[INSTALLFOLDER]JpHelpDesk.Agent.exe&quot; configurar --servidor &quot;[SERVIDOR_URL]&quot; --token &quot;[TOKEN_REGISTRO]&quot; --terminal-remoto &quot;[TERMINAL_REMOTO]&quot;"
+                 Value="&quot;[INSTALLFOLDER]JpHelpDesk.Agent.exe&quot; configurar --servidor &quot;[SERVIDOR_URL]&quot; --token &quot;[TOKEN_REGISTRO]&quot; --terminal-remoto &quot;[TERMINAL_REMOTO]&quot; --acesso-nao-assistido &quot;[ACESSO_NAO_ASSISTIDO]&quot;"
                  Before="ConfigurarAgente"
                  Sequence="execute" />
     <CustomAction Id="ConfigurarAgente"
@@ -156,9 +159,10 @@
               Condition="SERVIDOR_URL AND NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="DesfazerConfiguracao" Before="ConfigurarAgente"
               Condition="(SERVIDOR_URL OR TOKEN_REGISTRO) AND NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT REMOVE~=&quot;ALL&quot;" />
-      <!-- Só TERMINAL_REMOTO numa atualização também reconfigura (liga/desliga o terminal sem mexer no resto). -->
+      <!-- Só uma trava (TERMINAL_REMOTO ou ACESSO_NAO_ASSISTIDO) numa atualização também reconfigura (liga/desliga
+           sem mexer no resto). -->
       <Custom Action="ConfigurarAgente" Before="StartServices"
-              Condition="(SERVIDOR_URL OR TOKEN_REGISTRO OR TERMINAL_REMOTO) AND NOT REMOVE~=&quot;ALL&quot;" />
+              Condition="(SERVIDOR_URL OR TOKEN_REGISTRO OR TERMINAL_REMOTO OR ACESSO_NAO_ASSISTIDO) AND NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="RemoverDadosAgente" After="StopServices"
               Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>

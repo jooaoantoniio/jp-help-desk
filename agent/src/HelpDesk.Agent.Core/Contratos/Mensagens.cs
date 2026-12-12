@@ -11,7 +11,8 @@ public record IdentificacaoAgente(
     string TipoInstalacao,
     string Arquitetura,
     string VersaoAgente,
-    bool TerminalRemoto = false);
+    bool TerminalRemoto = false,
+    bool AcessoNaoAssistido = false);
 
 public record RegistroAgenteRequest(
     string TokenRegistro,

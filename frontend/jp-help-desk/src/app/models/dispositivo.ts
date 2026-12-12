@@ -21,6 +21,8 @@ export interface Dispositivo {
   impressaoDigitalChave: string;
   /** Terminal remoto liberado na própria máquina (trava local do agente; o servidor não altera). */
   terminalRemotoHabilitado: boolean;
+  /** Trava local do acesso não assistido liberada no computador (instalador ACESSO_NAO_ASSISTIDO=1). */
+  acessoNaoAssistidoHabilitado: boolean;
 }
 
 export interface DispositivoFiltro extends Paginacao {

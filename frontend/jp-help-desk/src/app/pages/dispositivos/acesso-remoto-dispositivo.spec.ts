@@ -6,6 +6,8 @@ import { Dispositivo } from '../../models/dispositivo';
 import { SessaoRemota } from '../../models/sessao-remota';
 import { CRIAR_HUB_ACESSO_REMOTO, CRIAR_PEER } from '../../services/acesso-remoto.service';
 import { HubFalso, PeerFalso, sessaoRemota } from '../../testing/acesso-remoto';
+import { Usuario } from '../../models/usuario';
+import { salvarSessao, usuarioTeste } from '../../testing/sessao';
 import { AcessoRemotoDispositivo } from './acesso-remoto-dispositivo';
 
 describe('AcessoRemotoDispositivo', () => {
@@ -28,6 +30,7 @@ describe('AcessoRemotoDispositivo', () => {
     revogadoEm: null,
     impressaoDigitalChave: 'AB'.repeat(32),
     terminalRemotoHabilitado: false,
+    acessoNaoAssistidoHabilitado: false,
   };
 
   let hub: HubFalso;
@@ -190,7 +193,7 @@ describe('AcessoRemotoDispositivo', () => {
 
     it('pede com controle e manda mouse, roda e teclado sobre a imagem', async () => {
       const { fixture, canal, video } = await sessaoComControle();
-      expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Chamado #9', controle: true });
+      expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Chamado #9', controle: true, naoAssistido: false });
       expect(el(fixture, 'situacao')!.textContent).toContain('Você está controlando');
       expect(el(fixture, 'dica-controle')).not.toBeNull();
       expect(video.getAttribute('tabindex')).toBe('0');
@@ -263,10 +266,74 @@ describe('AcessoRemotoDispositivo', () => {
       TestBed.tick();
 
       const video = prepararVideo(fixture);
-      expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Chamado #9', controle: false });
+      expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Chamado #9', controle: false, naoAssistido: false });
       expect(el(fixture, 'situacao')!.textContent).toContain('Você está vendo a tela');
       expect(tecla(video, 'keydown', 'KeyA').defaultPrevented).toBe(false);
       expect(el(fixture, 'dica-controle')).toBeNull();
+    });
+  });
+
+  describe('não assistido', () => {
+    const tecnico: Usuario = { ...usuarioTeste, id: 2, perfil: 'TECNICO', acessoNaoAssistido: true };
+    const liberado: Dispositivo = { ...dispositivo, acessoNaoAssistidoHabilitado: true };
+
+    afterEach(() => localStorage.clear());
+
+    it('a opção só aparece com a permissão do técnico E a trava liberada no computador', () => {
+      const casos: [Usuario, Dispositivo, boolean][] = [
+        [tecnico, liberado, true],
+        [{ ...tecnico, acessoNaoAssistido: false }, liberado, false],
+        [tecnico, dispositivo, false],
+        [{ ...tecnico, perfil: 'USUARIO' }, liberado, false],
+      ];
+      for (const [usuario, d, aparece] of casos) {
+        TestBed.resetTestingModule();
+        salvarSessao(30, usuario);
+        const fixture = criar(d);
+        http.expectOne((r) => r.url === historicoUrl).flush(pagina([]));
+        expect(el(fixture, 'nao-assistido') !== null).toBe(aparece);
+      }
+    });
+
+    it('pede sem aceite, avisa o técnico e o histórico mostra o tipo', async () => {
+      salvarSessao(30, tecnico);
+      hub.respostaIniciar = { sessao: sessaoRemota('SOLICITADA', { modo: 'NAO_ASSISTIDO', controle: true }), servidoresIce: [] };
+      const fixture = criar(liberado);
+      http.expectOne((r) => r.url === historicoUrl).flush(
+        pagina([sessaoRemota('ENCERRADA', { id: 'a', modo: 'NAO_ASSISTIDO', controle: true })]),
+      );
+      await fixture.whenStable();
+      expect(el(fixture, 'historico')!.textContent).toContain('não assistido, ver e controlar');
+
+      digitarMotivo(fixture, 'Servidor de arquivos');
+      for (const teste of ['controle', 'nao-assistido']) {
+        const caixa = el(fixture, teste) as HTMLInputElement;
+        caixa.checked = true;
+        caixa.dispatchEvent(new Event('change'));
+      }
+      TestBed.tick();
+      expect(el(fixture, 'aviso-nao-assistido')!.textContent).toContain('sem a pergunta ao usuário');
+
+      el(fixture, 'pedir')!.click();
+      await fixture.whenStable();
+      TestBed.tick();
+      expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Servidor de arquivos', controle: true, naoAssistido: true });
+
+      hub.emitir('SessaoAtualizada', sessaoRemota('CONECTANDO', { modo: 'NAO_ASSISTIDO', controle: true }));
+      TestBed.tick();
+      expect(el(fixture, 'situacao')!.textContent).toContain('Acesso não assistido: conectando');
+    });
+
+    it('sem a permissão, nunca pede sem aceite (mesmo que o sinal tenha ficado marcado)', async () => {
+      salvarSessao(30, { ...tecnico, acessoNaoAssistido: false });
+      const fixture = criar(liberado);
+      http.expectOne((r) => r.url === historicoUrl).flush(pagina([]));
+      digitarMotivo(fixture, 'Chamado #9');
+      (fixture.componentInstance as unknown as { naoAssistido: { set(v: boolean): void } }).naoAssistido.set(true);
+
+      el(fixture, 'pedir')!.click();
+      await fixture.whenStable();
+      expect(hub.chamadas[0].args[0]).toEqual({ dispositivoId: 'd1', motivo: 'Chamado #9', controle: false, naoAssistido: false });
     });
   });
 

@@ -80,3 +80,10 @@ public class PermissaoTerminalRequest
     [Required(ErrorMessage = "Informe se o terminal remoto está permitido.")]
     public bool? Permitido { get; set; }
 }
+
+/// <summary>Liga ou desliga a permissão "Acesso não assistido" de um ADMIN ou TECNICO.</summary>
+public class PermissaoAcessoNaoAssistidoRequest
+{
+    [Required(ErrorMessage = "Informe se o acesso não assistido está permitido.")]
+    public bool? Permitido { get; set; }
+}

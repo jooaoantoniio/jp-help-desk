@@ -15,7 +15,8 @@ export interface SessaoRemota {
   id: string;
   dispositivoId: string;
   hostname: string;
-  modo: 'ASSISTIDO';
+  /** ASSISTIDO: o usuário permitiu na hora. NAO_ASSISTIDO: sem pergunta (permissão do técnico + trava local). */
+  modo: 'ASSISTIDO' | 'NAO_ASSISTIDO';
   status: StatusSessaoRemota;
   motivo: string;
   /** O técnico pediu "ver e controlar" (mouse e teclado); false = só ver. */

@@ -15,6 +15,7 @@ describe('UsuarioDialog', () => {
     criadoEm: '2026-10-07T00:00:00Z',
     atualizadoEm: null,
     terminalRemoto: false,
+    acessoNaoAssistido: false,
   };
 
   function abrir(dados: UsuarioDialogDados) {

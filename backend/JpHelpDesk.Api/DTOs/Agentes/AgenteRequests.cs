@@ -49,6 +49,12 @@ public class IdentificacaoAgente
     /// Agentes da Fase 1/2 não enviam: fica false.
     /// </summary>
     public bool TerminalRemoto { get; set; }
+
+    /// <summary>
+    /// Acesso não assistido liberado na máquina pelo administrador local (instalador ACESSO_NAO_ASSISTIDO=1).
+    /// Agentes anteriores à Fase 4 (parte 4) não enviam: fica false.
+    /// </summary>
+    public bool AcessoNaoAssistido { get; set; }
 }
 
 /// <summary>

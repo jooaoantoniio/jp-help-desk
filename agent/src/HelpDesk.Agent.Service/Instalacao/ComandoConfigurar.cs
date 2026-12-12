@@ -3,7 +3,7 @@ using HelpDesk.Agent.Core.Configuracao;
 namespace HelpDesk.Agent.Service.Instalacao;
 
 /// <summary>
-/// <c>JpHelpDesk.Agent.exe configurar --servidor &lt;url&gt; --token &lt;token&gt; [--terminal-remoto 1|0]</c>: chamado pelo MSI
+/// <c>JpHelpDesk.Agent.exe configurar --servidor &lt;url&gt; --token &lt;token&gt; [--terminal-remoto 1|0] [--acesso-nao-assistido 1|0]</c>: chamado pelo MSI
 /// (custom action WixSilentExec, como SYSTEM, sem registrar a linha de comando no log).
 /// </summary>
 /// <remarks>
@@ -46,7 +46,7 @@ public static class ComandoConfigurar
     public static DadosInstalador Interpretar(IReadOnlyList<string> args)
     {
         string? servidor = null, token = null;
-        bool? terminal = null;
+        bool? terminal = null, naoAssistido = null;
         for (var i = 1; i < args.Count; i += 2)
         {
             if (i + 1 >= args.Count)
@@ -59,14 +59,15 @@ public static class ComandoConfigurar
                 case "--servidor": servidor = args[i + 1]; break;
                 case "--token": token = args[i + 1]; break;
                 case "--terminal-remoto": terminal = InterpretarTerminal(args[i + 1]); break;
+                case "--acesso-nao-assistido": naoAssistido = InterpretarAcessoNaoAssistido(args[i + 1]); break;
                 // Só ecoa nomes de opção: um valor fora de posição poderia ser o token.
                 default: throw new ConfiguracaoInvalidaException(args[i].StartsWith("--", StringComparison.Ordinal)
                     ? $"Argumento desconhecido: {args[i]}."
-                    : "Argumentos inválidos. Uso: configurar --servidor <url> --token <token> [--terminal-remoto 1|0].");
+                    : "Argumentos inválidos. Uso: configurar --servidor <url> --token <token> [--terminal-remoto 1|0] [--acesso-nao-assistido 1|0].");
             }
         }
 
-        return new DadosInstalador(servidor, token, terminal);
+        return new DadosInstalador(servidor, token, terminal, naoAssistido);
     }
 
     /// <summary>
@@ -74,11 +75,17 @@ public static class ComandoConfigurar
     /// (o MSI sempre passa a opção; propriedade não definida chega vazia).
     /// </summary>
     /// <exception cref="ConfiguracaoInvalidaException">Valor desconhecido.</exception>
-    public static bool? InterpretarTerminal(string valor) => valor.Trim().ToLowerInvariant() switch
+    public static bool? InterpretarTerminal(string valor) => InterpretarTrava(valor, "TERMINAL_REMOTO");
+
+    /// <summary>Valor de ACESSO_NAO_ASSISTIDO, com as mesmas regras de TERMINAL_REMOTO.</summary>
+    /// <exception cref="ConfiguracaoInvalidaException">Valor desconhecido.</exception>
+    public static bool? InterpretarAcessoNaoAssistido(string valor) => InterpretarTrava(valor, "ACESSO_NAO_ASSISTIDO");
+
+    private static bool? InterpretarTrava(string valor, string propriedade) => valor.Trim().ToLowerInvariant() switch
     {
         "" => null,
         "1" or "sim" or "true" => true,
         "0" or "nao" or "não" or "false" => false,
-        _ => throw new ConfiguracaoInvalidaException("TERMINAL_REMOTO deve ser 1 (liberado) ou 0 (bloqueado).")
+        _ => throw new ConfiguracaoInvalidaException($"{propriedade} deve ser 1 (liberado) ou 0 (bloqueado).")
     };
 }

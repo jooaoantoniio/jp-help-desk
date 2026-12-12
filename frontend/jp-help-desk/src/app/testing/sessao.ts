@@ -12,6 +12,7 @@ export const usuarioTeste: Usuario = {
   criadoEm: '2026-10-07T00:00:00Z',
   atualizadoEm: null,
   terminalRemoto: false,
+  acessoNaoAssistido: false,
 };
 
 /** Grava uma sessão no localStorage, como se o usuário já tivesse feito login antes. */

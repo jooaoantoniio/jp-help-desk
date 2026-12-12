@@ -17,6 +17,9 @@ public interface ISessaoRemotaRepository
     /// <summary>Sessões em andamento ligadas a uma conexão (do agente ou do técnico) que caiu.</summary>
     Task<List<SessaoRemota>> ListarEmAndamentoDaConexaoAsync(string conexaoId, CancellationToken cancellationToken);
 
+    /// <summary>Sessões não assistidas em andamento de um técnico (a permissão dele foi retirada).</summary>
+    Task<List<SessaoRemota>> ListarNaoAssistidasEmAndamentoAsync(int usuarioId, CancellationToken cancellationToken);
+
     /// <summary>Histórico do computador, mais recentes primeiro.</summary>
     Task<ResultadoPaginado<SessaoRemota>> ListarAsync(Guid dispositivoId, PaginacaoQuery paginacao, CancellationToken cancellationToken);
 
@@ -38,6 +41,11 @@ public class SessaoRemotaRepository(AppDbContext context) : ISessaoRemotaReposit
     public Task<List<SessaoRemota>> ListarEmAndamentoDaConexaoAsync(string conexaoId, CancellationToken cancellationToken) =>
         ComRelacionados()
             .Where(s => (s.ConexaoAgenteId == conexaoId || s.ConexaoTecnicoId == conexaoId) && EmAndamento.Contains(s.Status))
+            .ToListAsync(cancellationToken);
+
+    public Task<List<SessaoRemota>> ListarNaoAssistidasEmAndamentoAsync(int usuarioId, CancellationToken cancellationToken) =>
+        ComRelacionados()
+            .Where(s => s.UsuarioId == usuarioId && s.Modo == ModoSessaoRemota.NaoAssistido && EmAndamento.Contains(s.Status))
             .ToListAsync(cancellationToken);
 
     public Task<ResultadoPaginado<SessaoRemota>> ListarAsync(Guid dispositivoId, PaginacaoQuery paginacao, CancellationToken cancellationToken) =>

@@ -22,6 +22,7 @@ import {
   tomStatusSessao,
 } from '../../models/sessao-remota';
 import { AcessoRemotoService } from '../../services/acesso-remoto.service';
+import { AuthService } from '../../services/auth.service';
 import { mensagemErro } from '../../services/erro-api';
 
 /**
@@ -52,6 +53,19 @@ import { mensagemErro } from '../../services/erro-api';
                    (change)="controle.set($any($event.target).checked)" />
             Ver e controlar (mouse e teclado)
           </label>
+          @if (podeNaoAssistido()) {
+            <label class="opcao">
+              <input type="checkbox" data-testid="nao-assistido" [checked]="naoAssistido()"
+                     (change)="naoAssistido.set($any($event.target).checked)" />
+              Sem pedir licença (acesso não assistido)
+            </label>
+            @if (naoAssistido()) {
+              <p class="aviso aviso--info" data-testid="aviso-nao-assistido">
+                O acesso começa sem a pergunta ao usuário. Se houver alguém na tela, essa pessoa vê a barra com o seu nome
+                e pode encerrar. Use quando não houver ninguém para permitir (servidor, computador fora do expediente).
+              </p>
+            }
+          }
           <div class="acoes">
             <button mat-flat-button type="submit" data-testid="pedir" [disabled]="!podePedir()">
               <mat-icon>screen_share</mat-icon> Pedir acesso
@@ -162,6 +176,19 @@ export class AcessoRemotoDispositivo {
   protected readonly limites = LIMITES_SESSAO;
   protected readonly motivo = signal('');
   protected readonly controle = signal(false);
+  protected readonly naoAssistido = signal(false);
+
+  private readonly auth = inject(AuthService);
+
+  /** As duas chaves do ADR-018: a permissão do técnico logado e a trava liberada no computador (a API confere de novo). */
+  protected readonly podeNaoAssistido = computed(() => {
+    const usuario = this.auth.usuario();
+    return (
+      !!usuario?.acessoNaoAssistido &&
+      (usuario.perfil === 'ADMIN' || usuario.perfil === 'TECNICO') &&
+      this.dispositivo().acessoNaoAssistidoHabilitado
+    );
+  });
 
   /** Botões do mouse apertados no vídeo (o arraste continua valendo fora da imagem até soltar). */
   private readonly botoesApertados = new Set<number>();
@@ -212,7 +239,7 @@ export class AcessoRemotoDispositivo {
 
   protected pedir(): void {
     if (this.podePedir()) {
-      void this.sessao.iniciar(this.dispositivo().id, this.motivo(), this.controle());
+      void this.sessao.iniciar(this.dispositivo().id, this.motivo(), this.controle(), this.podeNaoAssistido() && this.naoAssistido());
     }
   }
 
@@ -338,10 +365,11 @@ export class AcessoRemotoDispositivo {
   }
 
   protected modoHistorico(s: SessaoRemota): string {
+    const tipo = s.modo === 'NAO_ASSISTIDO' ? 'não assistido, ' : '';
     if (!s.controle) {
-      return 'só ver';
+      return tipo + 'só ver';
     }
-    return s.controleRetiradoEm ? 'ver e controlar (controle retirado pelo usuário)' : 'ver e controlar';
+    return tipo + (s.controleRetiradoEm ? 'ver e controlar (controle retirado pelo usuário)' : 'ver e controlar');
   }
 
   protected rotulo(s: SessaoRemota): string {
@@ -356,11 +384,11 @@ export class AcessoRemotoDispositivo {
     const usuario = s.usuarioLocal ?? 'o usuário';
     switch (s.status) {
       case 'SOLICITADA':
-        return 'Pedido enviado ao computador…';
+        return s.modo === 'NAO_ASSISTIDO' ? 'Pedido enviado ao computador (sem pergunta ao usuário)…' : 'Pedido enviado ao computador…';
       case 'AGUARDANDO_ACEITE':
         return `Aguardando ${usuario} permitir na tela do computador (até ${LIMITES_SESSAO.segundosAceite} s).`;
       case 'CONECTANDO':
-        return `${usuario} permitiu. Conectando o vídeo…`;
+        return s.modo === 'NAO_ASSISTIDO' ? 'Acesso não assistido: conectando o vídeo…' : `${usuario} permitiu. Conectando o vídeo…`;
       case 'ATIVA':
         if (s.controle && s.controleRetiradoEm) {
           return `${usuario} clicou em "Só ver": você continua vendo a tela, sem mouse e teclado.`;

@@ -122,14 +122,14 @@ public class HelperSessaoTests
                 codificador.Criados.Add((l, a));
                 return new CodificadorQueRegistra(codificador, eventos);
             }),
-            (nomeTecnico, aoEncerrar, aoRetirarControle) =>
+            (opcoes, aoEncerrar, aoRetirarControle) =>
             {
                 if (barraFalha)
                 {
                     throw new BarraIndisponivelException("Sem área de trabalho.");
                 }
                 eventos.Enqueue("barra-aberta");
-                var barra = new BarraFalsa(nomeTecnico, aoEncerrar, aoRetirarControle, eventos);
+                var barra = new BarraFalsa(opcoes.NomeTecnico, aoEncerrar, aoRetirarControle, eventos);
                 ambiente!.Barra = barra;
                 return barra;
             },

@@ -57,6 +57,8 @@ export interface DispositivoDetalheDados {
             <dd>{{ d.versaoAgente }}</dd>
             <dt>Terminal remoto</dt>
             <dd>{{ d.terminalRemotoHabilitado ? 'Liberado neste computador' : 'Bloqueado neste computador' }}</dd>
+            <dt>Acesso não assistido</dt>
+            <dd data-testid="nao-assistido-dispositivo">{{ d.acessoNaoAssistidoHabilitado ? 'Liberado neste computador' : 'Bloqueado neste computador' }}</dd>
             <dt>Registrado em</dt>
             <dd>{{ d.registradoEm | date: 'dd/MM/yyyy HH:mm' }}</dd>
             <dt>Identificador</dt>

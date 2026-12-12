@@ -101,6 +101,19 @@ if (args.Length > 0 && args[0] == ComandoTerminalRemoto.Comando)
     return ComandoTerminalRemoto.Executar(args, Path.Combine(opcoes.DiretorioDados, ArquivoConfiguracao.NomeArquivo), Console.Out);
 }
 
+// ---------- Trava local do acesso não assistido: "JpHelpDesk.Agent.exe acesso-nao-assistido habilitar|desabilitar|status" ----------
+
+if (args.Length > 0 && args[0] == ComandoAcessoNaoAssistido.Comando)
+{
+    if (opcoes.ProtegerDiretorioDados && !EhSistemaOuAdministrador())
+    {
+        Console.Error.WriteLine("acesso-nao-assistido exige administrador.");
+        return 1;
+    }
+
+    return ComandoAcessoNaoAssistido.Executar(args, Path.Combine(opcoes.DiretorioDados, ArquivoConfiguracao.NomeArquivo), Console.Out);
+}
+
 // ---------- Pasta de dados protegida (antes de qualquer log em arquivo) ----------
 
 if (opcoes.ProtegerDiretorioDados)
@@ -158,6 +171,7 @@ builder.Services.AddSingleton<IInformacoesSistema>(new InformacoesWindows(Versao
 builder.Services.AddSingleton<IColetorInventario, ColetorInventarioWindows>();
 builder.Services.AddSingleton<IExecutorProcessos, ExecutorProcessosWindows>();
 builder.Services.AddSingleton<TerminalRemoto>();
+builder.Services.AddSingleton<TravaAcessoNaoAssistido>();
 builder.Services.AddSingleton<IAmbienteSessao, AmbienteSessaoWindows>();
 builder.Services.AddSingleton<ILancadorHelper>(new LancadorHelperWindows(
     Environment.ProcessPath ?? throw new InvalidOperationException("Caminho do executável do agente desconhecido.")));

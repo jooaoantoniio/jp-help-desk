@@ -170,13 +170,39 @@ export class Usuarios {
       .subscribe(this.aposAlterarTerminal(usuario, `Terminal remoto permitido para "${usuario.nome}".`));
   }
 
+  /** Revoga direto (e o servidor encerra as sessões não assistidas em andamento); conceder pede confirmação. */
+  protected alternarNaoAssistido(usuario: Usuario): void {
+    if (usuario.acessoNaoAssistido) {
+      this.usuarioService
+        .alterarAcessoNaoAssistido(usuario.id, false)
+        .subscribe(this.aposAlterarTerminal(usuario, `Acesso não assistido revogado de "${usuario.nome}".`));
+      return;
+    }
+
+    const dados: ConfirmacaoDialogDados = {
+      titulo: 'Permitir acesso não assistido',
+      mensagem: `${usuario.nome} poderá ver e controlar, sem pedir licença ao usuário, os computadores em que o acesso não assistido foi liberado na instalação do agente. Quem estiver na tela vê uma barra com o nome do técnico, e tudo fica na auditoria.`,
+      confirmar: 'Permitir',
+      destrutiva: true,
+    };
+
+    this.dialog
+      .open(ConfirmacaoDialog, { data: dados, width: '440px', maxWidth: '95vw' })
+      .afterClosed()
+      .pipe(
+        filter(Boolean),
+        switchMap(() => this.usuarioService.alterarAcessoNaoAssistido(usuario.id, true)),
+      )
+      .subscribe(this.aposAlterarTerminal(usuario, `Acesso não assistido permitido para "${usuario.nome}".`));
+  }
+
   private aposAlterarTerminal(usuario: Usuario, mensagem: string) {
     const observador = this.aposAlterar(mensagem);
     return {
       ...observador,
       next: () => {
         observador.next();
-        // Alterou a própria permissão: a aba Terminal dos dispositivos depende dela.
+        // Alterou a própria permissão: as abas Terminal e Acesso remoto dos dispositivos dependem dela.
         if (usuario.id === this.meuId()) {
           this.auth.recarregarUsuario().subscribe();
         }

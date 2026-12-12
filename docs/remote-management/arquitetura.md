@@ -185,6 +185,8 @@ erDiagram
 
 Colunas novas: `Usuarios.TerminalRemoto` (permissão, concedida pelo ADMIN) e `Dispositivos.TerminalRemotoHabilitado`
 (espelho da trava local informada pelo agente). Migration: `20261210104926_RemoteManagementFase3Terminal` (ADR-014).
+Na Fase 4 (parte 4a), o mesmo par para o acesso não assistido: `Usuarios.AcessoNaoAssistido` e
+`Dispositivos.AcessoNaoAssistidoHabilitado` (migration `RemoteManagementFase4NaoAssistido`, ADR-018).
 
 ### Acesso remoto (Fase 4: mais 1 tabela)
 
@@ -197,7 +199,7 @@ erDiagram
         guid Id PK
         guid DispositivoId FK
         int UsuarioId FK
-        string Modo "ASSISTIDO"
+        string Modo "ASSISTIDO ou NAO_ASSISTIDO"
         string Motivo "5 a 500"
         bool Controle "ver e controlar (false = só ver)"
         datetimeoffset ControleRetiradoEm "usuário clicou Só ver"
@@ -339,17 +341,21 @@ sequenceDiagram
     actor Usuario as Usuário da máquina
     participant Helper as Helper (sessão do usuário)
 
-    Tecnico->>Web: motivo + "Ver" ou "Ver e controlar" + "Pedir acesso"
+    Tecnico->>Web: motivo + "Ver" ou "Ver e controlar" (+ "Sem pedir licença") + "Pedir acesso"
     Web->>HubT: IniciarSessao (JWT em ?access_token, só neste hub)
-    Note over HubT: online, uma sessão por vez, audita SOLICITADA,<br/>credenciais TURN temporárias
-    HubT->>HubA: IniciarSessaoRemota (nome do técnico, motivo, controle, ICE)
+    Note over HubT: online, uma sessão por vez, audita SOLICITADA,<br/>credenciais TURN temporárias; não assistido só com a<br/>permissão do técnico e a trava do computador
+    HubT->>HubA: IniciarSessaoRemota (nome do técnico, motivo, controle, não assistido, ICE)
     HubA->>Agente: IniciarSessaoRemota
-    Agente->>Usuario: WTSSendMessage Sim/Não (padrão Não, 60 s): "VER" ou "VER E CONTROLAR"
-    alt Não ou sem resposta
+    alt Não assistido
+        Note over Agente: confere a própria trava local de novo; sem pergunta
+    else Assistido
+        Agente->>Usuario: WTSSendMessage Sim/Não (padrão Não, 60 s): "VER" ou "VER E CONTROLAR"
+    end
+    alt Não, sem resposta ou trava local bloqueada
         Agente->>HubA: RECUSADA → técnico avisado
-    else Sim
+    else Sim (ou não assistido liberado)
         Agente->>Helper: inicia na sessão do usuário + Named Pipe
-        Helper->>Usuario: barra "<técnico> está vendo / CONTROLANDO esta tela" [Só ver] [Encerrar]
+        Helper->>Usuario: barra "[NÃO ASSISTIDO] <técnico> está vendo / CONTROLANDO esta tela" [Só ver] [Encerrar]
         Agente->>HubA: oferta SDP + candidatos
         HubA-->>Web: Sinal (via servidor, só para a conexão do técnico)
         Web->>HubT: resposta SDP + candidatos

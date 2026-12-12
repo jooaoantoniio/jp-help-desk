@@ -1,5 +1,6 @@
 using System.Threading.Channels;
 using System.Text;
+using HelpDesk.Agent.Core.Configuracao;
 using HelpDesk.Agent.Core.Contratos;
 using HelpDesk.Agent.Core.Sistema;
 using HelpDesk.Agent.SessionHelper.Ipc;
@@ -8,10 +9,11 @@ using Microsoft.Extensions.Logging;
 namespace HelpDesk.Agent.RemoteAccess;
 
 /// <summary>
-/// Acesso remoto assistido no agente (Fase 4 — ADR-015/ADR-016). Para cada pedido do servidor:
+/// Acesso remoto no agente (Fase 4 — ADR-015 a ADR-018). Para cada pedido do servidor:
 /// <list type="number">
-/// <item>sem usuário na tela → recusa (acesso não assistido é a parte 4);</item>
-/// <item>pergunta "Permitir/Negar" ao usuário; sem resposta em 60 s → negado. <b>Nada é capturado antes do "Sim".</b></item>
+/// <item>sem usuário na tela → recusa;</item>
+/// <item>assistido: pergunta "Permitir/Negar" ao usuário; sem resposta em 60 s → negado. <b>Nada é capturado antes do
+/// "Sim".</b> Não assistido: só com a trava local liberada nesta máquina (o servidor não liga), sem pergunta;</item>
 /// <item>abre o helper na sessão do usuário (pipe protegido, PID conferido); o helper mostra a barra com o nome do
 /// técnico antes do primeiro quadro;</item>
 /// <item>oferece o vídeo H.264 por WebRTC ao navegador do técnico (sinalização pelo hub);</item>
@@ -24,6 +26,7 @@ namespace HelpDesk.Agent.RemoteAccess;
 /// </summary>
 public sealed class AcessoRemoto(
     IAmbienteSessao ambiente,
+    TravaAcessoNaoAssistido travaNaoAssistido,
     ILancadorHelper lancador,
     Func<SessaoRemotaAgente, IConexaoVideo> criarConexao,
     TimeProvider tempo,
@@ -160,13 +163,25 @@ public sealed class AcessoRemoto(
 
         try
         {
+            // Defesa em profundidade: o servidor já conferiu a permissão do técnico; a trava é decisão desta máquina.
+            if (pedido.NaoAssistido && !travaNaoAssistido.Liberado())
+            {
+                final = final with
+                {
+                    Status = StatusSessaoAgente.Recusada,
+                    Mensagem = "O acesso não assistido está bloqueado neste computador (trava local). Peça o acesso com o aceite do usuário."
+                };
+                logger.LogWarning("Acesso remoto não assistido {SessaoId} de {Tecnico} recusado: trava local bloqueada.", pedido.SessaoId, pedido.NomeTecnico);
+                return;
+            }
+
             var usuario = ambiente.SessaoAtiva();
             if (usuario is null)
             {
                 final = final with
                 {
                     Status = StatusSessaoAgente.Recusada,
-                    Mensagem = "Nenhum usuário está conectado à tela deste computador. O acesso sem usuário (não assistido) ainda não está disponível."
+                    Mensagem = "Nenhum usuário está conectado à tela deste computador."
                 };
                 logger.LogWarning("Acesso remoto {SessaoId} de {Tecnico} recusado: ninguém na tela.", pedido.SessaoId, pedido.NomeTecnico);
                 return;
@@ -174,6 +189,15 @@ public sealed class AcessoRemoto(
 
             usuarioLocal = usuario.Usuario;
             final = final with { UsuarioLocal = usuarioLocal };
+            if (pedido.NaoAssistido)
+            {
+                logger.LogWarning("Acesso remoto NÃO ASSISTIDO {SessaoId}: {Tecnico} vai {Modo} a tela de {Usuario} sem pergunta (trava local liberada). Motivo: {Motivo}",
+                    pedido.SessaoId, pedido.NomeTecnico, pedido.Controle ? "ver e controlar" : "ver", usuarioLocal, pedido.Motivo);
+                await AvisarAsync(canal, final with { Status = StatusSessaoAgente.Conectando, Mensagem = null }, ct);
+                final = await TransmitirAsync(pedido, sessao, usuario.SessaoId, canal, final, ct);
+                return;
+            }
+
             await AvisarAsync(canal, final with { Status = StatusSessaoAgente.AguardandoAceite, Mensagem = null }, ct);
             logger.LogInformation("Acesso remoto {SessaoId}: {Tecnico} pediu para {Modo} a tela; perguntando a {Usuario}. Motivo: {Motivo}",
                 pedido.SessaoId, pedido.NomeTecnico, pedido.Controle ? "ver e controlar" : "ver", usuarioLocal, pedido.Motivo);
@@ -238,7 +262,7 @@ public sealed class AcessoRemoto(
             }
 
             await helper.EnviarAsync(TipoMensagem.Iniciar,
-                JsonHelper.Serializar(ParametrosTransmissao.Padrao(pedido.NomeTecnico, pedido.Controle)), ct);
+                JsonHelper.Serializar(ParametrosTransmissao.Padrao(pedido.NomeTecnico, pedido.Controle, pedido.NaoAssistido)), ct);
 
             using var video = criarConexao(pedido);
             var entrada = new EntradaSessao(pedido.Controle, tempo);

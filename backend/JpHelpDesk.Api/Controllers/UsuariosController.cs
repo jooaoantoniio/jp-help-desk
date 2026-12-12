@@ -17,7 +17,10 @@ namespace JpHelpDesk.Api.Controllers;
 [Authorize(Policy = Politicas.Admin)]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
-public class UsuariosController(IUsuarioService usuarioService, IPermissaoTerminalService permissaoTerminal) : ControllerBase
+public class UsuariosController(
+    IUsuarioService usuarioService,
+    IPermissaoTerminalService permissaoTerminal,
+    IPermissaoAcessoNaoAssistidoService permissaoNaoAssistido) : ControllerBase
 {
     /// <summary>
     /// Lista os usuários com paginação e filtros.
@@ -127,6 +130,30 @@ public class UsuariosController(IUsuarioService usuarioService, IPermissaoTermin
         CancellationToken cancellationToken)
     {
         return Ok(await permissaoTerminal.AlterarAsync(
+            id, request.Permitido!.Value, HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken));
+    }
+
+    /// <summary>
+    /// Concede ou retira a permissão "Acesso não assistido" (ver e controlar sem a pergunta ao usuário, só em
+    /// computadores com a trava local liberada) de um ADMIN ou TECNICO. Retirar encerra as sessões desse tipo em
+    /// andamento. Auditado.
+    /// </summary>
+    /// <param name="id">ID do usuário.</param>
+    /// <param name="request">Se a permissão fica ligada.</param>
+    /// <param name="cancellationToken">Token de cancelamento da requisição.</param>
+    /// <response code="200">Usuário com a permissão atualizada.</response>
+    /// <response code="400">Perfil USUARIO não pode receber a permissão.</response>
+    /// <response code="404">Usuário não encontrado.</response>
+    [HttpPut("{id:int}/acesso-nao-assistido")]
+    [ProducesResponseType<UsuarioResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<UsuarioResponse>> AlterarAcessoNaoAssistido(
+        int id,
+        PermissaoAcessoNaoAssistidoRequest request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await permissaoNaoAssistido.AlterarAsync(
             id, request.Permitido!.Value, HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken));
     }
 

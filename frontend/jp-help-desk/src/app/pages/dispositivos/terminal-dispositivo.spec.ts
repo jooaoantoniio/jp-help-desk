@@ -20,6 +20,7 @@ describe('TerminalDispositivo', () => {
     criadoEm: '2026-10-07T00:00:00Z',
     atualizadoEm: null,
     terminalRemoto: true,
+    acessoNaoAssistido: false,
   };
 
   const dispositivo: Dispositivo = {
@@ -39,6 +40,7 @@ describe('TerminalDispositivo', () => {
     revogadoEm: null,
     impressaoDigitalChave: 'AB'.repeat(32),
     terminalRemotoHabilitado: true,
+    acessoNaoAssistidoHabilitado: false,
   };
 
   const comando: ComandoRemoto = {

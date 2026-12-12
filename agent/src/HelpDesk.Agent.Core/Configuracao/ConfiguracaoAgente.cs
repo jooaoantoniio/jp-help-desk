@@ -12,7 +12,12 @@ namespace HelpDesk.Agent.Core.Configuracao;
 /// Gravado pelo instalador (TERMINAL_REMOTO=1) ou por "JpHelpDesk.Agent.exe terminal-remoto habilitar"; a pasta
 /// só aceita escrita de SYSTEM/Administradores, então o servidor não consegue ligar sozinho.
 /// </param>
-public record ConfiguracaoAgente(string ServidorUrl, string? TokenRegistro, bool TerminalRemoto = false);
+/// <param name="AcessoNaoAssistido">
+/// Trava local do acesso remoto sem aceite (ADR-015/ADR-018): só com true o agente aceita um pedido "não assistido"
+/// (sem a pergunta "Permitir/Negar"; a barra aparece do mesmo jeito). Gravado pelo instalador
+/// (ACESSO_NAO_ASSISTIDO=1) ou por "JpHelpDesk.Agent.exe acesso-nao-assistido habilitar"; o servidor não liga.
+/// </param>
+public record ConfiguracaoAgente(string ServidorUrl, string? TokenRegistro, bool TerminalRemoto = false, bool AcessoNaoAssistido = false);
 
 /// <summary>Opções de execução (appsettings.json do serviço). Os padrões valem para produção.</summary>
 public class OpcoesAgente

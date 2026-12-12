@@ -13,7 +13,12 @@ public record ServidorIce(IReadOnlyList<string> Urls, string? Usuario, string? C
 /// O técnico pediu também mouse e teclado. A pergunta ao usuário diz isso; sem esse pedido, o agente não aceita
 /// entrada nenhuma na sessão (ADR-017).
 /// </param>
-public record SessaoRemotaAgente(Guid SessaoId, string NomeTecnico, string Motivo, IReadOnlyList<ServidorIce> ServidoresIce, bool Controle = false);
+/// <param name="NaoAssistido">
+/// Sem a pergunta ao usuário (ADR-018). O servidor só manda isso para técnico com a permissão "Acesso não assistido";
+/// o agente confere de novo a própria trava local e recusa se ela não estiver liberada. A barra aparece do mesmo jeito.
+/// </param>
+public record SessaoRemotaAgente(Guid SessaoId, string NomeTecnico, string Motivo, IReadOnlyList<ServidorIce> ServidoresIce,
+    bool Controle = false, bool NaoAssistido = false);
 
 /// <summary>
 /// Sinalização WebRTC repassada pelo servidor entre o agente e o navegador do técnico.

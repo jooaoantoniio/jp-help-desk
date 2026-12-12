@@ -497,3 +497,65 @@ autoriza o controle, por onde passam os eventos e como evitar tecla presa ou inu
   - depois do "Só ver": o cursor real não se mexeu e nenhuma tecla chegou, o vídeo continuou, a barra voltou a
     "está vendo" sem o botão, e o histórico mostrou "controle retirado pelo usuário";
   - o desfecho só de ver (parte 2) foi repetido: sem "Só ver" na barra e sem captura de mouse e teclado.
+
+## ADR-018 — Acesso remoto (Fase 4, parte 4): não assistido, área de trabalho segura, sessões e Windows Server (2026-12-12)
+
+**Contexto:** a parte 4 fecha o acesso remoto da especificação: acesso não assistido (com autorização prévia da
+organização), tela de login, UAC e Ctrl+Alt+Del, várias sessões de usuário e o Windows Server. Ela é entregue em três
+blocos com commit próprio: **4a** não assistido, **4b** área de trabalho segura, **4c** sessões e Windows Server.
+
+**Decisões do responsável do projeto (2026-12-12):**
+- **Ctrl+Alt+Del:** o instalador liga a política `SoftwareSASGeneration` (valor 1, só serviços) **somente** quando
+  `ACESSO_NAO_ASSISTIDO=1`, e a desliga ao desinstalar ou ao desligar a trava. Sem a trava, o computador fica como está (4b).
+- **Windows Server sem Media Foundation:** o recurso passa a ser exigido, com mensagem clara ao técnico
+  (`Install-WindowsFeature Server-Media-Foundation`). Isso substitui a alternativa VP8 do ADR-015, cujo pacote
+  (`SIPSorceryMedia.Encoders`) foi descontinuado (4c).
+- **Várias sessões:** o técnico escolhe a sessão numa lista (usuário, console ou RDP, ativa ou desconectada); com uma
+  só, ela é escolhida sozinha. O aceite e a barra aparecem na sessão escolhida (4c).
+- **Teste como SYSTEM:** autorizado instalar o agente como serviço nesta máquina (com UAC aprovado pelo responsável),
+  provocar um pedido de UAC e respondê-lo "Não" pelo controle remoto, e desinstalar no fim (4b).
+
+**4a — Acesso não assistido (decisões técnicas, seguindo o ADR-015 e o padrão do terminal, ADR-014):**
+- **Duas chaves**, as duas obrigatórias:
+  - **trava local** `AcessoNaoAssistido` no `agent.json` (pasta só SYSTEM/Administradores), ligada pelo instalador
+    (`ACESSO_NAO_ASSISTIDO=1`, caixa no EXE) ou por `JpHelpDesk.Agent.exe acesso-nao-assistido habilitar|desabilitar|status`.
+    O agente a informa a cada conexão e no heartbeat seguinte a uma mudança (`Dispositivos.AcessoNaoAssistidoHabilitado`),
+    e **a confere de novo em cada pedido**: com ela bloqueada, recusa mesmo que o servidor mande;
+  - **permissão por pessoa** `Usuarios.AcessoNaoAssistido`, concedida por um ADMIN a ADMIN ou TÉCNICO (desligada por
+    padrão, apagada se a pessoa vira USUARIO). **Retirar a permissão encerra na hora** as sessões não assistidas
+    dela em andamento.
+- **Sem pergunta, mas nunca oculto:** a barra aparece igual, com "Acesso remoto NÃO ASSISTIDO (sem pedir licença)",
+  "Só ver" (com controle) e "Encerrar". O pedido escolhe "ver" ou "ver e controlar" como no assistido.
+- **Modo na sessão:** `SessoesRemotas.Modo = NAO_ASSISTIDO`, sem `AceitaEm`; auditoria `SESSAO_REMOTA_INICIADA_SEM_ACEITE`
+  (com quem estava na tela) no lugar de `_ACEITA`, e `PERMISSAO_ACESSO_NAO_ASSISTIDO_CONCEDIDA`/`_REVOGADA`.
+- **No navegador:** a opção "Sem pedir licença" só aparece para quem tem a permissão, e só em computador com a trava
+  liberada; a API confere as duas coisas de qualquer forma.
+- **Ainda não (4b):** sem usuário logado (tela de login), o pedido continua recusado.
+
+**Limitações conhecidas (4a):**
+- Desligar a trava local no meio de uma sessão não derruba a sessão já aberta (vale para os pedidos seguintes); quem
+  está na máquina pode encerrar pela barra, e retirar a permissão do técnico encerra na hora.
+- As propriedades novas do instalador foram compiladas, mas a instalação real com `ACESSO_NAO_ASSISTIDO=1` acontece
+  no teste elevado da 4b.
+
+**Validação (4a):**
+- Agente: recusa com a trava bloqueada (sem perguntar nem abrir o helper), não pergunta com ela liberada, a barra
+  real diz "NÃO ASSISTIDO", pedido assistido pergunta mesmo com a trava liberada (com e sem controle), instalador e
+  comando gravam a trava sem mexer na do terminal.
+- Backend: permissão (ADMIN concede/retira, USUARIO recusado, técnico não se concede, rebaixar apaga), as duas chaves
+  no pedido, fluxo sem `AGUARDANDO_ACEITE` e com auditoria, retirada encerrando a sessão; contrato com o agente real
+  (a trava chega ao painel no heartbeat, e um pedido não assistido com controle chega com os dois campos).
+- Testes de mutação (todos pegos no fim): servidor sem conferir a permissão, servidor sem conferir a trava do
+  computador, retirar a permissão sem encerrar sessões, agente sem conferir a trava local, opção na tela sem a trava,
+  pedido sem conferir a permissão na tela.
+  - Uma mutação **passou na primeira rodada**: o agente pular o aceite também em pedido assistido **com controle**.
+    Os testes de controle davam "Sim" automático e não conferiam a pergunta. O teste passou a cobrir os dois casos,
+    e a mutação agora é pega.
+- Teste real no Edge, com o agente em desenvolvimento nesta máquina (trava ligada pelo comando novo, permissão dada
+  pela API):
+  - o detalhe do computador mostrou "Acesso não assistido: Liberado"; a opção apareceu com o aviso;
+  - **nenhum diálogo de aceite** apareceu; a barra disse "Acesso remoto NÃO ASSISTIDO (sem pedir licença): Técnico de
+    Suporte está CONTROLANDO esta tela", com "Só ver" e "Encerrar";
+  - o ADMIN retirou a permissão pela API no meio da sessão: o técnico viu "Encerrada: Administrador retirou a
+    permissão...", a barra sumiu da tela, e a auditoria e o histórico registraram tudo;
+  - depois, com a trava desligada, o teste do controle assistido (parte 3) passou de novo inteiro.

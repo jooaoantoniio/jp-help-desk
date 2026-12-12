@@ -75,6 +75,7 @@ builder.Services.AddScoped<IInventarioRepository, InventarioRepository>();
 builder.Services.AddScoped<IInventarioService, InventarioService>();
 builder.Services.AddScoped<IComandoRepository, ComandoRepository>();
 builder.Services.AddScoped<IPermissaoTerminalService, PermissaoTerminalService>();
+builder.Services.AddScoped<IPermissaoAcessoNaoAssistidoService, PermissaoAcessoNaoAssistidoService>();
 builder.Services.AddScoped<IComandoRemotoService, ComandoRemotoService>();
 builder.Services.Configure<AcessoRemotoOptions>(builder.Configuration.GetSection(AcessoRemotoOptions.Secao));
 builder.Services.AddSingleton<ServidoresIce>();

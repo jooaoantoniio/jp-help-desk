@@ -34,12 +34,13 @@ public record DispositivoResponse(
     bool Ativo,
     DateTimeOffset? RevogadoEm,
     string ImpressaoDigitalChave,
-    bool TerminalRemotoHabilitado)
+    bool TerminalRemotoHabilitado,
+    bool AcessoNaoAssistidoHabilitado)
 {
     public static DispositivoResponse FromEntity(Dispositivo d, bool online) => new(
         d.Id, d.Hostname, d.Dominio, d.SistemaOperacional, d.VersaoSistema, d.TipoInstalacao, d.Arquitetura,
         d.VersaoAgente, online && d.Ativo, d.UltimoContatoEm, d.UltimoIp, d.RegistradoEm, d.Ativo, d.RevogadoEm,
-        d.ImpressaoDigitalChave, d.TerminalRemotoHabilitado);
+        d.ImpressaoDigitalChave, d.TerminalRemotoHabilitado, d.AcessoNaoAssistidoHabilitado);
 }
 
 /// <summary>Contagem para o cabeçalho da tela de dispositivos.</summary>
