@@ -9,6 +9,20 @@
   </button>
 </div>
 
+@let abertos = alertasAbertos();
+@if (abertos !== null) {
+  <!-- Alertas dos computadores (Fase 5d): só a equipe recebe o número. -->
+  <a class="card faixa-alertas" [class.faixa-alertas--ativa]="abertos > 0" routerLink="/alertas" data-testid="faixa-alertas">
+    <mat-icon aria-hidden="true">{{ abertos > 0 ? 'notifications_active' : 'notifications_none' }}</mat-icon>
+    @if (abertos > 0) {
+      <span><strong>{{ abertos }} {{ abertos === 1 ? 'alerta aberto' : 'alertas abertos' }}</strong> nos computadores</span>
+    } @else {
+      <span>Nenhum alerta aberto nos computadores</span>
+    }
+    <mat-icon class="faixa-alertas__seta" aria-hidden="true">chevron_right</mat-icon>
+  </a>
+}
+
 @if (dashboard.error()) {
   <div class="card estado" role="alert">
     <mat-icon class="estado__icone estado__icone--erro" aria-hidden="true">cloud_off</mat-icon>

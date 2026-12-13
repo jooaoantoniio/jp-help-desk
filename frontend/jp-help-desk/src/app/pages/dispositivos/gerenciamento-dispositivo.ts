@@ -6,6 +6,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Observable } from 'rxjs';
+import { ServicoMonitorado } from '../../models/alertas';
 import { Dispositivo } from '../../models/dispositivo';
 import {
   AcaoServico,
@@ -25,6 +26,7 @@ import {
   Servico,
   tomEstadoServico,
 } from '../../models/gerenciamento';
+import { AlertasService } from '../../services/alertas.service';
 import { AuthService } from '../../services/auth.service';
 import { mensagemErro } from '../../services/erro-api';
 import { GerenciamentoService } from '../../services/gerenciamento.service';
@@ -163,11 +165,13 @@ type AcaoPendente =
           <p class="aviso aviso--erro" role="alert" data-testid="erro-lista">{{ erro(servicos.error()) }}</p>
         } @else if (servicos.hasValue()) {
           <p class="dica">{{ servicosVisiveis().length }} de {{ servicos.value().servicos.length }} serviços · lidos às
-            {{ servicos.value().lidaEm | date: 'HH:mm:ss' }}</p>
+            {{ servicos.value().lidaEm | date: 'HH:mm:ss' }}
+            @if (monitorados.hasValue()) { · {{ monitorados.value().length }} {{ monitorados.value().length === 1 ? 'monitorado' : 'monitorados' }} (alerta e chamado se pararem) }</p>
+          @if (erroMonitoramento(); as falha) { <p class="aviso aviso--erro" role="alert" data-testid="erro-monitorar">{{ falha }}</p> }
           <div class="tabela-rolagem">
             <table class="tabela" data-testid="tabela-servicos">
               <thead>
-                <tr><th>Serviço</th><th>Estado</th><th>Inicialização</th><th></th></tr>
+                <tr><th>Serviço</th><th>Estado</th><th>Inicialização</th><th>Alerta</th><th></th></tr>
               </thead>
               <tbody>
                 @for (s of servicosVisiveis(); track s.nome) {
@@ -175,6 +179,15 @@ type AcaoPendente =
                     <td>{{ s.nomeExibicao }} <span class="secundario mono">{{ s.nome }}</span></td>
                     <td><span class="estado" [class]="'estado--' + tom(s)">{{ rotuloEstado(s) }}</span></td>
                     <td>{{ rotuloInicio(s) }}</td>
+                    <td class="acoes">
+                      @let vigiado = monitorado(s);
+                      <button mat-icon-button type="button" (click)="alternarMonitoramento(s)" [disabled]="monitorando()"
+                              [class.monitorado]="!!vigiado" [attr.aria-pressed]="!!vigiado" [attr.data-testid]="'monitorar-' + s.nome"
+                              [matTooltip]="vigiado ? 'Deixar de monitorar (sem alerta se parar)' : 'Monitorar: alerta e chamado se parar'"
+                              [attr.aria-label]="(vigiado ? 'Deixar de monitorar ' : 'Monitorar ') + s.nomeExibicao">
+                        <mat-icon>{{ vigiado ? 'notifications_active' : 'notifications_none' }}</mat-icon>
+                      </button>
+                    </td>
                     <td class="acoes">
                       @if (podeAgirAqui()) {
                         @for (acao of acoes(s); track acao) {
@@ -187,7 +200,7 @@ type AcaoPendente =
                     </td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="4" class="vazio">Nenhum serviço com esse filtro.</td></tr>
+                  <tr><td colspan="5" class="vazio">Nenhum serviço com esse filtro.</td></tr>
                 }
               </tbody>
             </table>
@@ -226,12 +239,14 @@ type AcaoPendente =
     .estado--transicao { background: var(--jp-status-em-atendimento-bg); color: var(--jp-status-em-atendimento-fg); }
     .aviso--sucesso { background: var(--jp-status-resolvido-bg); color: var(--jp-status-resolvido-fg); margin: 8px 0; }
     .aviso--erro { margin: 8px 0; }
+    .monitorado { color: var(--jp-primary); }
   `,
 })
 export class GerenciamentoDispositivo {
   readonly dispositivo = input.required<Dispositivo>();
 
   private readonly gerenciamento = inject(GerenciamentoService);
+  private readonly alertas = inject(AlertasService);
   private readonly auth = inject(AuthService);
 
   protected readonly visao = signal<'processos' | 'servicos'>('processos');
@@ -269,6 +284,18 @@ export class GerenciamentoDispositivo {
     params: () => (this.visao() === 'servicos' ? this.online() : undefined),
     stream: ({ params }) => this.gerenciamento.servicos(params),
   });
+
+  /**
+   * Serviços monitorados (Fase 5d): "Monitorar" só lê o estado a cada minuto, por isso vale para toda a equipe, sem a
+   * permissão nem a trava de gerenciamento, que são para agir.
+   */
+  protected readonly monitorados = rxResource({
+    params: () => (this.visao() === 'servicos' ? this.online() : undefined),
+    stream: ({ params }) => this.alertas.servicosMonitorados(params),
+  });
+
+  protected readonly monitorando = signal(false);
+  protected readonly erroMonitoramento = signal<string | null>(null);
 
   protected readonly carregando = computed(() =>
     this.visao() === 'processos' ? this.processos.isLoading() : this.servicos.isLoading(),
@@ -348,6 +375,36 @@ export class GerenciamentoDispositivo {
       error: (erro: unknown) => {
         this.enviando.set(false);
         this.erroAcao.set(mensagemErro(erro));
+      },
+    });
+  }
+
+  /** O Windows não diferencia maiúsculas no nome do serviço; a API também não. */
+  protected monitorado(servico: Servico): ServicoMonitorado | undefined {
+    const nome = servico.nome.toLowerCase();
+    return this.monitorados.hasValue() ? this.monitorados.value().find((m) => m.nome.toLowerCase() === nome) : undefined;
+  }
+
+  protected alternarMonitoramento(servico: Servico): void {
+    if (this.monitorando()) {
+      return;
+    }
+    const id = this.dispositivo().id;
+    const atual = this.monitorado(servico);
+    const pedido: Observable<unknown> = atual
+      ? this.alertas.deixarDeMonitorar(id, atual.id)
+      : this.alertas.monitorar(id, servico.nome, servico.nomeExibicao);
+
+    this.monitorando.set(true);
+    this.erroMonitoramento.set(null);
+    pedido.subscribe({
+      next: () => {
+        this.monitorando.set(false);
+        this.monitorados.reload();
+      },
+      error: (erro: unknown) => {
+        this.monitorando.set(false);
+        this.erroMonitoramento.set(mensagemErro(erro));
       },
     });
   }

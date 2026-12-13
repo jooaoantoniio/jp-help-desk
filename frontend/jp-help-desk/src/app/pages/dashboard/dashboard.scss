@@ -193,3 +193,32 @@
     transition: none;
   }
 }
+
+// ---------- Alertas dos computadores (Fase 5d) ----------
+.faixa-alertas {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  color: var(--jp-text-muted);
+  text-decoration: none;
+
+  &:hover,
+  &:focus-visible {
+    border-color: var(--jp-primary);
+  }
+
+  span {
+    flex: 1;
+  }
+}
+
+.faixa-alertas--ativa {
+  color: var(--jp-status-aberto-fg);
+  background: var(--jp-status-aberto-bg);
+}
+
+.faixa-alertas__seta {
+  color: inherit;
+}

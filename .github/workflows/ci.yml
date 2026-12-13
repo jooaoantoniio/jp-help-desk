@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend (build + 103 testes)
+    name: Backend (build + testes)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -137,7 +137,7 @@ jobs:
         run: docker compose --profile turn down
 
   frontend:
-    name: Frontend (79 testes + build)
+    name: Frontend (testes + build)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:

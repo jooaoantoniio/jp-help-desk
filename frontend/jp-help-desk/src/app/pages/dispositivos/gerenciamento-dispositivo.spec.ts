@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { ServicoMonitorado } from '../../models/alertas';
 import { Dispositivo } from '../../models/dispositivo';
 import { ListaProcessos, ListaServicos } from '../../models/gerenciamento';
 import { Usuario } from '../../models/usuario';
@@ -80,6 +81,12 @@ describe('GerenciamentoDispositivo', () => {
     campo.dispatchEvent(new Event('input'));
   }
 
+  /** A visão de serviços lê a lista do computador e os serviços monitorados (Fase 5d). */
+  function responderServicos(http: HttpTestingController, monitorados: ServicoMonitorado[] = []) {
+    http.expectOne(`${base}/servicos`).flush(servicos);
+    http.expectOne(`${base}/servicos-monitorados`).flush(monitorados);
+  }
+
   beforeEach(() => localStorage.clear());
   afterEach(() => localStorage.clear());
 
@@ -147,7 +154,7 @@ describe('GerenciamentoDispositivo', () => {
     // Trocar para serviços não leva junto o resultado da ação no processo.
     html.querySelector<HTMLInputElement>('[data-testid=visao-servicos]')!.dispatchEvent(new Event('change'));
     TestBed.tick();
-    http.expectOne(`${base}/servicos`).flush(servicos);
+    responderServicos(http);
     await fixture.whenStable();
     fixture.detectChanges();
     expect(html.querySelector('[data-testid=resultado]')).toBeNull();
@@ -158,7 +165,7 @@ describe('GerenciamentoDispositivo', () => {
 
     html.querySelector<HTMLInputElement>('[data-testid=visao-servicos]')!.dispatchEvent(new Event('change'));
     TestBed.tick();
-    http.expectOne(`${base}/servicos`).flush(servicos);
+    responderServicos(http);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -180,6 +187,45 @@ describe('GerenciamentoDispositivo', () => {
 
     expect(html.querySelector('[data-testid=erro-acao]')!.textContent).toContain('não respondeu');
     expect(html.querySelector('[data-testid=confirmacao]')).not.toBeNull(); // dá para tentar de novo
+  });
+
+  it('sino monitora e deixa de monitorar o serviço, sem precisar da permissão de agir', async () => {
+    const semPermissao: Usuario = { ...tecnico, gerenciamentoRemoto: false };
+    const { html, http, fixture } = await abrir({ usuario: semPermissao });
+    const spooler: ServicoMonitorado = {
+      id: 7, nome: 'spooler', nomeExibicao: 'Spooler de Impressão', criadoEm: '2026-12-13T10:00:00Z', criadoPor: 'Técnico',
+      ultimoEstado: 'EM_EXECUCAO', verificadoEm: '2026-12-13T10:01:00Z', paradoDesde: null,
+    };
+
+    html.querySelector<HTMLInputElement>('[data-testid=visao-servicos]')!.dispatchEvent(new Event('change'));
+    TestBed.tick();
+    responderServicos(http, [spooler]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(html.querySelector('[data-testid=reiniciar-Spooler]')).toBeNull(); // agir exige a permissão
+    expect(html.textContent).toContain('1 monitorado (alerta');
+    const sinoSpooler = html.querySelector<HTMLButtonElement>('[data-testid=monitorar-Spooler]')!;
+    expect(sinoSpooler.getAttribute('aria-pressed')).toBe('true'); // nome sem diferença de maiúsculas
+    expect(html.querySelector('[data-testid=monitorar-W32Time]')!.getAttribute('aria-pressed')).toBe('false');
+
+    html.querySelector<HTMLButtonElement>('[data-testid=monitorar-W32Time]')!.click();
+    const criar = http.expectOne(`${base}/servicos-monitorados`);
+    expect(criar.request.method).toBe('POST');
+    expect(criar.request.body).toEqual({ nome: 'W32Time', nomeExibicao: 'Horário do Windows' });
+    criar.flush({ ...spooler, id: 8, nome: 'W32Time' });
+    TestBed.tick();
+    http.expectOne(`${base}/servicos-monitorados`).flush([spooler, { ...spooler, id: 8, nome: 'W32Time' }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(html.querySelector('[data-testid=monitorar-W32Time]')!.getAttribute('aria-pressed')).toBe('true');
+
+    sinoSpooler.click();
+    const remover = http.expectOne(`${base}/servicos-monitorados/7`);
+    expect(remover.request.method).toBe('DELETE');
+    remover.flush({ detail: 'Serviço monitorado 7 não encontrado.' }, { status: 404, statusText: 'Not Found' });
+    fixture.detectChanges();
+    expect(html.querySelector('[data-testid=erro-monitorar]')!.textContent).toContain('não encontrado');
   });
 
   it('erro ao ler a lista aparece no lugar da tabela', async () => {

@@ -89,6 +89,19 @@ servidor pelo canal já aberto. Não exige trava nem permissão: é só leitura,
 até 1 hora de medições na memória e envia quando reconecta. O servidor guarda 30 dias; a aba **Monitoramento** do
 dispositivo mostra a última medição e o gráfico de 1 hora a 30 dias. Regras: [ADR-020](../docs/remote-management/decisoes.md).
 
+## Alertas (Fase 5d)
+
+Os alertas são calculados no servidor; o agente não ganhou nada novo para eles:
+
+- **Offline:** o servidor usa o sinal de vida que o agente já manda a cada 30 s.
+- **CPU, memória e disco:** o servidor usa as medições do monitoramento contínuo.
+- **Serviço parado:** só para os serviços que a equipe marcou com o sino. O servidor pede a lista de serviços (a mesma
+  da Fase 5a) a cada minuto aos computadores online. É só leitura, por isso não depende da trava
+  `GERENCIAMENTO_REMOTO`.
+
+Cada alerta abre um chamado ligado ao computador e é resolvido sozinho quando a situação normaliza. Regras:
+[ADR-020](../docs/remote-management/decisoes.md).
+
 ## Transferência de arquivos (Fase 5b)
 
 A aba **Arquivos** do detalhe do dispositivo navega pelas pastas do computador, baixa arquivos e envia arquivos

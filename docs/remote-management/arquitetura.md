@@ -60,6 +60,7 @@ flowchart LR
 | Processos e serviços | `GET /api/dispositivos/{id}/processos`, `GET …/servicos`, `POST …/processos/{pid}/encerramento`, `POST …/servicos/{nome}/acoes`, `PUT /api/usuarios/{id}/gerenciamento-remoto` — `GerenciamentoRemotoService`, `PermissaoGerenciamentoService`, `PedidosAgente` (Fase 5a, ADR-020) |
 | Arquivos | `GET /api/dispositivos/{id}/arquivos?caminho=`, `POST …/arquivos/download`, `POST …/arquivos/envio?pasta&nome&motivo` (até 100 MB, sem guardar no servidor), `PUT /api/usuarios/{id}/transferencia-arquivos` — `ArquivosRemotosService`, `PermissaoTransferenciaService`, `PedidosAgente` (Fase 5b, ADR-020) |
 | Monitoramento | `GET /api/dispositivos/{id}/metricas?periodo=1h\|24h\|7d\|30d` (pontos resumidos no SQL Server); método do hub `EnviarMetricas` — `MetricasService`, `MetricaRepository`, `LimpezaMetricas` (retenção de 30 dias, a cada hora) (Fase 5c, ADR-020) |
+| Alertas | `GET /api/alertas?dispositivoId=` (abertos e 50 resolvidos), `GET /api/alertas/regras`, `PUT /api/alertas/regras/{tipo}` (ADMIN), `GET/POST/DELETE /api/dispositivos/{id}/servicos-monitorados` — `AlertasService`, `AvaliacaoAlertas` + `AvaliadorAlertas` (rodada a cada minuto), `LeitorServicosPeloAgente` (lista da 5a) (Fase 5d, ADR-020) |
 | TURN (relay WebRTC) | coturn 4.19.2 no `docker-compose.yml` (perfil `turn`), credenciais de 10 min emitidas pela API — `ServidoresIce` (ADR-019) |
 
 ### Banco de dados (mesmo banco, 4 tabelas novas)
@@ -197,6 +198,10 @@ Na parte 5b, o par da transferência de arquivos: `Usuarios.TransferenciaArquivo
 `Dispositivos.TransferenciaArquivosHabilitado` (migration `RemoteManagementFase5Arquivos`).
 Na parte 5c, a tabela `AmostrasMetricas` (uma linha por minuto por dispositivo: CPU, memória e o volume mais cheio;
 índices por dispositivo + data e por data; apagadas depois de 30 dias), migration `RemoteManagementFase5Metricas`.
+Na parte 5d (migration `RemoteManagementFase5Alertas`): `RegrasAlerta` (uma por tipo, com os padrões), `ServicosMonitorados`
+(até 20 por dispositivo, com o último estado lido), `Alertas` (índice único filtrado: no máximo um aberto por dispositivo,
+tipo e serviço), `Chamados.DispositivoId` (computador ligado ao chamado) e `Usuarios.Sistema` (conta interna que abre os
+chamados; fora da lista de usuários e sem login).
 
 ### Acesso remoto (Fase 4: mais 1 tabela)
 

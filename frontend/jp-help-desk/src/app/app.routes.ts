@@ -49,6 +49,12 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/dispositivos/dispositivos').then((m) => m.Dispositivos),
       },
       {
+        path: 'alertas',
+        title: 'Alertas | JP Help Desk',
+        canActivate: [perfilGuard('ADMIN', 'TECNICO')],
+        loadComponent: () => import('./pages/alertas/alertas').then((m) => m.Alertas),
+      },
+      {
         path: 'usuarios',
         title: 'Usuários | JP Help Desk',
         canActivate: [perfilGuard('ADMIN')],

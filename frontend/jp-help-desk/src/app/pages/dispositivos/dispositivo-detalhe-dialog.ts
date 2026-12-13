@@ -10,6 +10,7 @@ import { ACAO_AUDITORIA_LABEL, Dispositivo } from '../../models/dispositivo';
 import { DispositivoService } from '../../services/dispositivo.service';
 import { mensagemErro } from '../../services/erro-api';
 import { AcessoRemotoDispositivo } from './acesso-remoto-dispositivo';
+import { AlertasDispositivo } from './alertas-dispositivo';
 import { ArquivosDispositivo } from './arquivos-dispositivo';
 import { GerenciamentoDispositivo } from './gerenciamento-dispositivo';
 import { InventarioDispositivo } from './inventario-dispositivo';
@@ -34,6 +35,7 @@ export interface DispositivoDetalheDados {
     MatTabsModule,
     InventarioDispositivo,
     MonitoramentoDispositivo,
+    AlertasDispositivo,
     TerminalDispositivo,
     AcessoRemotoDispositivo,
     GerenciamentoDispositivo,
@@ -86,6 +88,12 @@ export interface DispositivoDetalheDados {
           <!-- Só ao abrir a aba: o gráfico relê a cada minuto enquanto está na tela. -->
           <ng-template matTabContent>
             <app-monitoramento-dispositivo [dispositivo]="d" />
+          </ng-template>
+        </mat-tab>
+
+        <mat-tab label="Alertas">
+          <ng-template matTabContent>
+            <app-alertas-dispositivo [dispositivo]="d" />
           </ng-template>
         </mat-tab>
 

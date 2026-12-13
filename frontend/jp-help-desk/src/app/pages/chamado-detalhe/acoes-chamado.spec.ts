@@ -14,6 +14,7 @@ const chamadoBase: Chamado = {
   dataAtualizacao: null,
   dataFechamento: null,
   proximosStatus: [],
+  dispositivo: null,
 };
 
 describe('acoesDeStatus', () => {

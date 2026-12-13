@@ -1019,3 +1019,82 @@ descarte ganhar a contagem no banco e o caso do volume inválido sozinho.
 - Com a API em erro, a aba lia o valor do recurso antes de conferir o erro e quebrava.
 - Faltava documentação XML nos parâmetros de `PontoMetrica`, o que o `-warnaserror` só acusou numa compilação
   completa (a incremental reaproveitou uma DLL compilada sem `-warnaserror`).
+
+### Parte 5d — Alertas e chamados automáticos (2026-12-13)
+
+**Decisões tomadas com o usuário nesta parte** (o ADR-020 fixou os quatro gatilhos e o chamado, não os detalhes):
+1. **Limites globais editados pelo ADMIN** numa tela "Alertas", valendo para todos os computadores. Padrões:
+   offline 10 min; CPU, memória e disco acima de 90% por 10 min; serviço fora de execução por 3 min.
+2. **Serviços monitorados escolhidos por computador**, com um sino em cada linha da lista de serviços.
+3. **Ao normalizar:** o alerta é sempre resolvido e isso entra no histórico do chamado. Se o chamado ainda está
+   ABERTO e sem técnico, o próprio sistema o passa para RESOLVIDO. Se alguém já assumiu, ele só ganha a anotação.
+
+**Como funciona:**
+- **Avaliação:** `AvaliadorAlertas` (segundo `BackgroundService` da API) chama `AvaliacaoAlertas` a cada minuto, o
+  mesmo ritmo das amostras. Uma rodada que falha fica no log e a próxima tenta de novo.
+- **Offline:** conta pelo último sinal de vida gravado no banco (`UltimoContatoEm`, a cada 30 s), não pela conexão em
+  memória. Por isso sobrevive a um reinício da API. Para não abrir uma enxurrada de alertas logo depois de a própria
+  API voltar, o tempo só conta a partir de quando ela subiu. Volta a ficar online → resolvido.
+- **CPU, memória e disco:** lidos da tabela da 5c (`AmostrasMetricas`), numa consulta agrupada por dispositivo com o
+  mínimo e o máximo da janela.
+  - Dispara quando **todas** as amostras da janela estão acima do limite.
+  - Normaliza só depois do mesmo tempo **todo** abaixo. Um pico isolado não fecha e reabre o alerta.
+  - A janela precisa estar coberta: pelo menos 3/4 dos minutos e a primeira amostra perto do início. Uma amostra
+    perdida não impede o alerta; um computador recém-ligado ou offline não decide nada.
+- **Serviço:** o servidor pede a lista de serviços da 5a aos computadores online que têm serviço monitorado, até 8 ao
+  mesmo tempo. **O agente não mudou.** É só leitura, como ver a lista, por isso não exige a permissão nem a trava de
+  gerenciamento, que valem para agir. Fora de execução, ou "não encontrado", pelo tempo da regra → alerta. Sem
+  resposta numa rodada, nada muda.
+- **Chamado:** aberto em nome da conta interna "Monitoramento automático" (`Usuarios.Sistema`).
+  - Essa conta é criada na primeira vez, com uma senha aleatória que ninguém conhece. Além disso, o login recusa
+    contas de sistema, que não aparecem na lista de usuários nem podem ser editadas.
+  - Categoria "Monitoramento": procurada pelo nome e criada se faltar. Um Id fixo na migration poderia colidir com
+    uma categoria criada pela tela.
+  - Prioridade ALTA para offline, disco e serviço; MÉDIA para CPU e memória.
+  - Ligado ao computador (`Chamados.DispositivoId`); o detalhe do chamado mostra o nome dele.
+  - Se a mesma situação volta enquanto o chamado anterior ainda está em aberto (ex.: um técnico cuidando), o alerta
+    novo entra nesse chamado ("O alerta disparou de novo") em vez de abrir outro.
+- **No máximo um alerta aberto** por computador, tipo e serviço, garantido por um índice único filtrado
+  (`ResolvidoEm IS NULL`).
+- **Também resolvem o alerta:** o computador revogado, a regra desligada e o serviço que deixa de ser monitorado.
+- **Auditoria:** `ALERTA_ABERTO`, `ALERTA_RESOLVIDO`, `REGRA_ALERTA_ALTERADA` (antes → depois),
+  `SERVICO_MONITORADO_ADICIONADO` e `SERVICO_MONITORADO_REMOVIDO`.
+- **Telas:**
+  - página **Alertas** no menu da equipe: abertos com o link do chamado, regras (o ADMIN edita com validação das
+    faixas; o técnico só lê) e os resolvidos recentes;
+  - faixa no dashboard com o número de alertas abertos;
+  - aba **Alertas** no detalhe do computador, com os alertas dele e os serviços monitorados (dá para remover mesmo
+    offline);
+  - sino na lista de serviços.
+
+**Testes:** backend 241, sendo 10 de integração em `AlertasTests` e 11 de unidade (janela, tempo em texto,
+plural):
+- regras e faixas, e só o ADMIN altera;
+- offline com a carência depois de a API subir;
+- chamado assumido só ganha anotação, e a volta do problema entra no mesmo chamado;
+- CPU com janela curta, amostra baixa no meio e normalização;
+- memória e disco em colunas próprias, e regra desligada;
+- serviço parado, que volta a rodar, e que sumiu;
+- limite de 20 serviços e perfis;
+- dispositivo revogado e a conta de sistema escondida.
+
+Mutação: 4 mutantes na avaliação, todos mortos. Os mutantes foram: usar o máximo da janela em vez do mínimo,
+resolver o chamado mesmo com técnico, tirar a carência depois de a API subir e não reaproveitar o chamado em aberto.
+Frontend 189.
+
+**E2E real** com o agente de desenvolvimento, a API e o Edge headless, com regras curtas só durante o teste:
+- **Memória** real (~91%) com a regra de 50% por 2 min → alerta e chamado MÉDIA. Com a regra em 95% → normalizou e o
+  chamado foi para RESOLVIDO pelo sistema.
+- **Serviço** já parado nesta máquina (só lido, nunca iniciado ou parado) → alerta e chamado ALTA. Deixar de monitorar
+  → resolvido.
+- **Agente parado** → OFFLINE em 2 min. De volta → resolvido.
+- **Telas:** dashboard, página, validação do limite, chamado com o computador, aba Alertas e sino.
+
+As regras voltaram ao padrão no fim.
+
+**Achados:**
+- **Plural:** o texto saía "por 1 minutos". Corrigido.
+- **Memória desta máquina:** fica em ~91%, acima do padrão de 90%. Com o padrão, ela abre um alerta real depois de 10
+  minutos, o que é o comportamento esperado.
+- **Duplicatas antigas:** os dois registros antigos e duplicados de DESKTOP-VF9B2T8 no banco de desenvolvimento
+  abriram alertas OFFLINE (27 horas e 3 dias sem contato). Revogar esses registros resolve os alertas.

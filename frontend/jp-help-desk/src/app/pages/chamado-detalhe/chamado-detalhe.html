@@ -121,6 +121,10 @@
           <dd>{{ c.categoria.nome }}</dd>
           <dt>Solicitante</dt>
           <dd>{{ c.solicitante.nome }}</dd>
+          @if (c.dispositivo) {
+            <dt>Computador</dt>
+            <dd class="computador" data-testid="computador-chamado"><mat-icon aria-hidden="true">computer</mat-icon>{{ c.dispositivo.hostname }}</dd>
+          }
           <dt>Técnico</dt>
           <dd [class.dados__vazio]="!c.tecnico">{{ c.tecnico?.nome ?? 'Ainda não atribuído' }}</dd>
           <dt>Aberto em</dt>

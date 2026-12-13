@@ -104,6 +104,20 @@
   font-weight: 400 !important;
 }
 
+// Chamado aberto por um alerta (Fase 5d): o computador ligado.
+.computador {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+
+  mat-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+    color: var(--jp-text-muted);
+  }
+}
+
 // ---------- Comentário ----------
 .comentar {
   display: flex;

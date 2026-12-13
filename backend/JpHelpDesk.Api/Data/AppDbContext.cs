@@ -22,6 +22,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<SaidaComando> SaidasComando => Set<SaidaComando>();
     public DbSet<SessaoRemota> SessoesRemotas => Set<SessaoRemota>();
     public DbSet<AmostraMetrica> AmostrasMetricas => Set<AmostraMetrica>();
+    public DbSet<RegraAlerta> RegrasAlerta => Set<RegraAlerta>();
+    public DbSet<ServicoMonitorado> ServicosMonitorados => Set<ServicoMonitorado>();
+    public DbSet<Alerta> Alertas => Set<Alerta>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -50,5 +53,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             .HaveConversion<UpperSnakeCaseEnumConverter<ModoSessaoRemota>>().HaveMaxLength(20);
         configurationBuilder.Properties<StatusSessaoRemota>()
             .HaveConversion<UpperSnakeCaseEnumConverter<StatusSessaoRemota>>().HaveMaxLength(20);
+        configurationBuilder.Properties<TipoAlerta>()
+            .HaveConversion<UpperSnakeCaseEnumConverter<TipoAlerta>>().HaveMaxLength(20);
     }
 }

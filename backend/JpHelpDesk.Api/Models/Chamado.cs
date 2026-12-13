@@ -19,6 +19,10 @@ public class Chamado
     public int? TecnicoId { get; set; }
     public Usuario? Tecnico { get; set; }
 
+    /// <summary>Computador ligado ao chamado (chamados abertos pelos alertas da Fase 5d).</summary>
+    public Guid? DispositivoId { get; set; }
+    public Dispositivo? Dispositivo { get; set; }
+
     public DateTimeOffset DataAbertura { get; set; }
     public DateTimeOffset? DataAtualizacao { get; set; }
     public DateTimeOffset? DataFechamento { get; set; }

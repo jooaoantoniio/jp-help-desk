@@ -30,9 +30,15 @@ public class ChamadoConfiguration : IEntityTypeConfiguration<Chamado>
             .HasForeignKey(c => c.TecnicoId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne(c => c.Dispositivo)
+            .WithMany()
+            .HasForeignKey(c => c.DispositivoId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         // Índices para filtros e dashboard.
         builder.HasIndex(c => c.Status);
         builder.HasIndex(c => c.Prioridade);
         builder.HasIndex(c => c.DataAbertura);
+        builder.HasIndex(c => c.DispositivoId);
     }
 }

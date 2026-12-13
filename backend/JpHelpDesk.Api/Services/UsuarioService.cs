@@ -113,9 +113,11 @@ public class UsuarioService(
         await repository.SalvarAlteracoesAsync(cancellationToken);
     }
 
+    /// <summary>Contas de sistema respondem como inexistentes: não são vistas nem editadas pela tela de usuários.</summary>
     private async Task<Usuario> ObterEntidadeAsync(int id, CancellationToken cancellationToken) =>
-        await repository.ObterPorIdAsync(id, cancellationToken)
-            ?? throw new RecursoNaoEncontradoException($"Usuário {id} não encontrado.");
+        await repository.ObterPorIdAsync(id, cancellationToken) is { Sistema: false } usuario
+            ? usuario
+            : throw new RecursoNaoEncontradoException($"Usuário {id} não encontrado.");
 
     private async Task GarantirEmailUnicoAsync(string email, int? ignorarId, CancellationToken cancellationToken)
     {

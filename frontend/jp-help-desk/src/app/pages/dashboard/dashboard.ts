@@ -1,5 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, inject } from '@angular/core';
+import { rxResource } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { Params, RouterLink } from '@angular/router';
@@ -7,6 +8,7 @@ import { PrioridadeBadge } from '../../components/badges/prioridade-badge';
 import { StatusBadge } from '../../components/badges/status-badge';
 import { GraficoBarras, ItemGrafico } from '../../components/grafico-barras/grafico-barras';
 import { classeBadge, PRIORIDADE_LABEL, STATUS_LABEL } from '../../models/enums';
+import { AlertasService } from '../../services/alertas.service';
 import { AuthService } from '../../services/auth.service';
 import { DashboardService } from '../../services/dashboard.service';
 import { mensagemErro } from '../../services/erro-api';
@@ -33,6 +35,14 @@ export class Dashboard {
   protected readonly primeiroNome = computed(() => this.auth.usuario()?.nome.split(' ')[0] ?? '');
   protected readonly ehEquipe = computed(() => this.auth.temPerfil('ADMIN', 'TECNICO'));
   protected readonly mensagemErro = computed(() => mensagemErro(this.dashboard.error()));
+
+  /** Alertas abertos nos computadores (Fase 5d): só para a equipe, que é quem os vê. */
+  private readonly alertasService = inject(AlertasService);
+  protected readonly alertas = rxResource({
+    params: () => (this.ehEquipe() ? true : undefined),
+    stream: () => this.alertasService.listar(),
+  });
+  protected readonly alertasAbertos = computed(() => (this.alertas.hasValue() ? this.alertas.value().abertos.length : null));
 
   protected readonly cards = computed<CardIndicador[]>(() => {
     const resumo = this.dashboard.value()?.resumo;

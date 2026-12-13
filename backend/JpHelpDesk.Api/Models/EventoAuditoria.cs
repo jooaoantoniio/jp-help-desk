@@ -59,5 +59,10 @@ public static class AcoesAuditoria
     public const string ArquivoBaixado = "ARQUIVO_BAIXADO";
     public const string ArquivoEnviado = "ARQUIVO_ENVIADO";
     public const string TransferenciaFalhou = "TRANSFERENCIA_FALHOU";
+    public const string AlertaAberto = "ALERTA_ABERTO";
+    public const string AlertaResolvido = "ALERTA_RESOLVIDO";
+    public const string RegraAlertaAlterada = "REGRA_ALERTA_ALTERADA";
+    public const string ServicoMonitoradoAdicionado = "SERVICO_MONITORADO_ADICIONADO";
+    public const string ServicoMonitoradoRemovido = "SERVICO_MONITORADO_REMOVIDO";
 }
 

@@ -33,7 +33,8 @@ public class AuthService(
             ?? LazyInitializer.EnsureInitialized(ref _hashFicticio, () => senhaHasher.GerarHash(Guid.NewGuid().ToString()));
         var senhaCorreta = senhaHasher.Verificar(request.Senha, hash);
 
-        if (usuario is null || !senhaCorreta || !usuario.Ativo)
+        // Contas de sistema (ex.: "Monitoramento automático") nunca entram, mesmo que alguém descubra a senha.
+        if (usuario is null || !senhaCorreta || !usuario.Ativo || usuario.Sistema)
         {
             logger.LogWarning("Falha de login para {Email}", email);
             throw new NaoAutenticadoException(CredenciaisInvalidas);

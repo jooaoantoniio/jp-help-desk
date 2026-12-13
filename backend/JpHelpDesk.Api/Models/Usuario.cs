@@ -38,6 +38,12 @@ public class Usuario
     /// </summary>
     public bool TransferenciaArquivos { get; set; }
 
+    /// <summary>
+    /// Conta interna do sistema (ex.: "Monitoramento automático", que abre os chamados dos alertas da Fase 5d). Não
+    /// entra no sistema, não aparece na lista de usuários e não pode ser editada.
+    /// </summary>
+    public bool Sistema { get; set; }
+
     public DateTimeOffset CriadoEm { get; set; }
     public DateTimeOffset? AtualizadoEm { get; set; }
 

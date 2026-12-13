@@ -120,7 +120,8 @@ public class ChamadoRepository(AppDbContext context) : IChamadoRepository
         consulta
             .Include(c => c.Categoria)
             .Include(c => c.Solicitante)
-            .Include(c => c.Tecnico);
+            .Include(c => c.Tecnico)
+            .Include(c => c.Dispositivo);
 
     private static IQueryable<Chamado> Ordenar(IQueryable<Chamado> consulta, OrdenacaoChamado campo, bool decrescente)
     {

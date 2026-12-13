@@ -12,7 +12,8 @@ public class UsuarioRepository(AppDbContext context) : IUsuarioRepository
 {
     public async Task<ResultadoPaginado<Usuario>> ListarAsync(UsuarioQuery query, CancellationToken cancellationToken)
     {
-        var consulta = context.Usuarios.AsNoTracking();
+        // Contas de sistema (ex.: a que abre os chamados dos alertas) não aparecem nem são editáveis.
+        var consulta = context.Usuarios.AsNoTracking().Where(u => !u.Sistema);
 
         if (!string.IsNullOrWhiteSpace(query.Busca))
         {
@@ -49,7 +50,7 @@ public class UsuarioRepository(AppDbContext context) : IUsuarioRepository
 
     public Task<PerfilUsuario?> ObterPerfilSeAtivoAsync(int id, CancellationToken cancellationToken) =>
         context.Usuarios
-            .Where(u => u.Id == id && u.Ativo)
+            .Where(u => u.Id == id && u.Ativo && !u.Sistema)
             .Select(u => (PerfilUsuario?)u.Perfil)
             .FirstOrDefaultAsync(cancellationToken);
 

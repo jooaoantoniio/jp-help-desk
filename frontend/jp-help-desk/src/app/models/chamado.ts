@@ -15,6 +15,8 @@ export interface Chamado {
   dataFechamento: string | null;
   /** Status para os quais o usuário atual pode alterar o chamado. */
   proximosStatus: StatusChamado[];
+  /** Computador ligado (chamados abertos pelos alertas da Fase 5d). */
+  dispositivo: { id: string; hostname: string } | null;
 }
 
 export interface ChamadoRequest {

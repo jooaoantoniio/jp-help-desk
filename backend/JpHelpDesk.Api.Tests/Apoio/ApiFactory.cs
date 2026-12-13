@@ -52,6 +52,8 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Jwt:ChaveSecreta", Convert.ToBase64String(RandomNumberGenerator.GetBytes(64)));
         builder.UseSetting("Seed:SenhaUsuariosTeste", SenhaTeste);
         builder.UseSetting("Seed:ChamadosDemonstracao", "false");
+        // Alertas: os testes chamam a avaliação na hora certa (IAvaliacaoAlertas), sem o relógio de 1 minuto.
+        builder.UseSetting("Alertas:AvaliacaoAutomatica", "false");
         builder.UseSetting("Seguranca:TentativasLoginPorMinuto", TentativasLoginPorMinuto.ToString());
         // Endpoints anônimos dos agentes (registro/desafio/autenticação): limite por IP, e aqui tudo vem do mesmo "IP".
         builder.UseSetting("Seguranca:RequisicoesAgentePorMinuto", "10000");

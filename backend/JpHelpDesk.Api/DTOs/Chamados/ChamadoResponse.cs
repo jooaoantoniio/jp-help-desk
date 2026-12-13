@@ -21,10 +21,11 @@ public record ChamadoResponse(
     DateTimeOffset DataAbertura,
     DateTimeOffset? DataAtualizacao,
     DateTimeOffset? DataFechamento,
-    IReadOnlyList<StatusChamado> ProximosStatus)
+    IReadOnlyList<StatusChamado> ProximosStatus,
+    DispositivoChamadoResponse? Dispositivo)
 {
     /// <summary>
-    /// Requer as navegações Categoria, Solicitante e Tecnico carregadas.
+    /// Requer as navegações Categoria, Solicitante, Tecnico e Dispositivo carregadas.
     /// </summary>
     public static ChamadoResponse FromEntity(Chamado chamado, UsuarioLogado usuario) => new(
         chamado.Id,
@@ -38,5 +39,9 @@ public record ChamadoResponse(
         chamado.DataAbertura,
         chamado.DataAtualizacao,
         chamado.DataFechamento,
-        PermissoesChamado.ProximosStatus(chamado, usuario));
+        PermissoesChamado.ProximosStatus(chamado, usuario),
+        chamado.Dispositivo is null ? null : new DispositivoChamadoResponse(chamado.Dispositivo.Id, chamado.Dispositivo.Hostname));
 }
+
+/// <summary>Computador ligado ao chamado (chamados abertos pelos alertas da Fase 5d).</summary>
+public record DispositivoChamadoResponse(Guid Id, string Hostname);
