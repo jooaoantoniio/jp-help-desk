@@ -211,6 +211,9 @@ else
 
 builder.Services.AddSingleton(opcoes);
 builder.Services.AddSingleton(filaLogs);
+builder.Services.AddSingleton<FilaMetricas>();
+builder.Services.AddSingleton<IMedidorRecursos, MedidorRecursosWindows>();
+builder.Services.AddSingleton<AmostradorMetricas>();
 builder.Services.AddSingleton(TimeProvider.System);
 var caminhoConfiguracao = Path.Combine(opcoes.DiretorioDados, ArquivoConfiguracao.NomeArquivo);
 builder.Services.AddSingleton<IFonteConfiguracao>(new ArquivoConfiguracao(caminhoConfiguracao));

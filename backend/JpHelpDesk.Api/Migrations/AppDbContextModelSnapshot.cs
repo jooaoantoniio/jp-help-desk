@@ -22,6 +22,42 @@ namespace JpHelpDesk.Api.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("JpHelpDesk.Api.Models.AmostraMetrica", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("ColetadaEm")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<double>("CpuPercentual")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("DiscoPercentual")
+                        .HasColumnType("float");
+
+                    b.Property<string>("DiscoUnidade")
+                        .HasMaxLength(2)
+                        .HasColumnType("nvarchar(2)");
+
+                    b.Property<Guid>("DispositivoId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<double>("MemoriaPercentual")
+                        .HasColumnType("float");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ColetadaEm");
+
+                    b.HasIndex("DispositivoId", "ColetadaEm");
+
+                    b.ToTable("AmostrasMetricas", (string)null);
+                });
+
             modelBuilder.Entity("JpHelpDesk.Api.Models.Categoria", b =>
                 {
                     b.Property<int>("Id")
@@ -747,6 +783,17 @@ namespace JpHelpDesk.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("Usuarios", (string)null);
+                });
+
+            modelBuilder.Entity("JpHelpDesk.Api.Models.AmostraMetrica", b =>
+                {
+                    b.HasOne("JpHelpDesk.Api.Models.Dispositivo", "Dispositivo")
+                        .WithMany()
+                        .HasForeignKey("DispositivoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Dispositivo");
                 });
 
             modelBuilder.Entity("JpHelpDesk.Api.Models.Chamado", b =>

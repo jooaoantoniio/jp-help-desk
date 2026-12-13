@@ -29,6 +29,9 @@ public static class ProtocoloAgente
         public const string ResponderServicos = "ResponderServicos";
         public const string ResponderAcaoGerenciamento = "ResponderAcaoGerenciamento";
         public const string ResponderArquivo = "ResponderArquivo";
+
+        /// <summary>Monitoramento contínuo: lote de amostras (<see cref="AmostraMetricasAgente"/>), uma por minuto.</summary>
+        public const string EnviarMetricas = "EnviarMetricas";
     }
 
     /// <summary>

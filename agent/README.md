@@ -10,7 +10,7 @@ Arquitetura e decisões: [docs/remote-management](../docs/remote-management/).
 | Projeto | Conteúdo |
 |---|---|
 | `src/HelpDesk.Agent.Core` | Configuração e validação do servidor, chave CNG não exportável, estado, ACL da pasta de dados, dados do Windows, contratos |
-| `src/HelpDesk.Agent.Inventory` | Coleta de inventário: WMI (`System.Management`), sessões WTS, programas pelas chaves `Uninstall` do registro (nunca `Win32_Product`), rede, volumes |
+| `src/HelpDesk.Agent.Inventory` | Coleta de inventário: WMI (`System.Management`), sessões WTS, programas pelas chaves `Uninstall` do registro (nunca `Win32_Product`), rede, volumes. Medições do monitoramento (Fase 5c): `GetSystemTimes`, `GlobalMemoryStatusEx`, `DriveInfo` |
 | `src/HelpDesk.Agent.Diagnostics` | Execução do terminal remoto: PowerShell/CMD num Job Object (encerra o processo e os filhos), saída pela code page OEM |
 | `src/HelpDesk.Agent.SessionHelper` | Acesso remoto (Fase 4, em andamento): processo na sessão do usuário com captura DXGI (GDI em sessão RDP), codificação H.264 (Media Foundation) e Named Pipe protegido com o serviço |
 | `src/HelpDesk.Agent.Management` | Processos e serviços (Fase 5a): lista com CPU, memória, sessão e usuário; encerrar processo e iniciar/parar/reiniciar serviço, com proteções. Arquivos (Fase 5b): listar pastas, ler e gravar com pastas protegidas e sem sobrescrever |
@@ -81,6 +81,13 @@ Qualquer pessoa da equipe que vê o dispositivo vê a lista de processos e servi
 
 Cada ação pede motivo, vai para a auditoria e para o Event Log. O agente nunca encerra processos essenciais do
 Windows nem a si mesmo, e não para o próprio serviço. Regras: [ADR-020](../docs/remote-management/decisoes.md).
+
+## Monitoramento contínuo (Fase 5c)
+
+A cada minuto o agente mede a CPU (média do minuto), a memória em uso e o uso dos discos locais, e manda ao
+servidor pelo canal já aberto. Não exige trava nem permissão: é só leitura, como o inventário. Sem conexão, guarda
+até 1 hora de medições na memória e envia quando reconecta. O servidor guarda 30 dias; a aba **Monitoramento** do
+dispositivo mostra a última medição e o gráfico de 1 hora a 30 dias. Regras: [ADR-020](../docs/remote-management/decisoes.md).
 
 ## Transferência de arquivos (Fase 5b)
 

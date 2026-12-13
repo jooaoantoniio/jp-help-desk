@@ -65,6 +65,7 @@ public sealed class AgenteRuntime(
     GerenciamentoRemoto gerenciamento,
     TransferenciaArquivos transferencia,
     FilaLogsRemotos filaLogs,
+    FilaMetricas filaMetricas,
     ITransporteAgente transporte,
     TimeProvider tempo,
     ILogger<AgenteRuntime> logger)
@@ -76,6 +77,7 @@ public sealed class AgenteRuntime(
 
     private IChaveAgente? _chave;
     private List<LogAgenteEntrada> _lotePendente = [];
+    private List<AmostraMetricasAgente> _metricasPendentes = [];
     private int _conexoesEstabelecidas;
 
     private DateTimeOffset _proximoInventario = DateTimeOffset.MinValue;
@@ -393,6 +395,7 @@ public sealed class AgenteRuntime(
             }
 
             await EnviarLogsAsync(conexao, ct);
+            await EnviarMetricasAsync(conexao, ct);
             await EnviarInventarioAsync(api, tokens, ct);
         }
     }
@@ -457,6 +460,21 @@ public sealed class AgenteRuntime(
         {
             await InvocarAsync(conexao, ProtocoloAgente.MetodosHub.EnviarLogs, _lotePendente, ct);
             _lotePendente = []; // só descarta depois de o servidor confirmar
+        }
+    }
+
+    /// <summary>Amostras do monitoramento, no mesmo esquema dos logs: o lote só sai da memória depois da confirmação.</summary>
+    private async Task EnviarMetricasAsync(HubConnection conexao, CancellationToken ct)
+    {
+        if (_metricasPendentes.Count == 0)
+        {
+            _metricasPendentes = filaMetricas.RetirarLote(LimitesMetricas.MaximoPorEnvio);
+        }
+
+        if (_metricasPendentes.Count > 0)
+        {
+            await InvocarAsync(conexao, ProtocoloAgente.MetodosHub.EnviarMetricas, _metricasPendentes, ct);
+            _metricasPendentes = [];
         }
     }
 

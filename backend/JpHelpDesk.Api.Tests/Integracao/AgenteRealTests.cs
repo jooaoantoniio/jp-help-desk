@@ -471,6 +471,25 @@ public class AgenteRealTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Amostras_do_monitoramento_guardadas_offline_chegam_ao_historico_quando_o_agente_conecta()
+    {
+        // Amostras na fila antes da conexão: o agente mede mesmo sem canal e envia quando conecta.
+        await using var agente = await AgenteEmExecucao.IniciarAsync(api);
+        var agora = DateTimeOffset.UtcNow;
+        agente.Metricas.Enfileirar(new AmostraMetricasAgente(agora.AddMinutes(-2), 12.5, 40, [new VolumeMetricaAgente("C:", 1000, 250)]));
+        agente.Metricas.Enfileirar(new AmostraMetricasAgente(agora.AddMinutes(-1), 47.5, 41, [new VolumeMetricaAgente("C:", 1000, 240)]));
+        await agente.EsperarSituacaoAsync(SituacaoAgente.Conectado);
+
+        await Esperar.AteAsync(async () => (await agente.ObterMetricasAsync()).GetProperty("pontos").GetArrayLength() == 2);
+
+        var ultima = (await agente.ObterMetricasAsync()).GetProperty("ultima");
+        Assert.Equal(47.5, ultima.GetProperty("cpuPercentual").GetDouble());
+        Assert.Equal(76, ultima.GetProperty("discoPercentual").GetDouble());
+        Assert.Equal("C:", ultima.GetProperty("discoUnidade").GetString());
+        Assert.Empty(agente.Metricas.RetirarLote(10)); // a fila esvaziou depois da confirmação
+    }
+
+    [Fact]
     public async Task Token_de_instalacao_invalido_deixa_o_agente_aguardando_configuracao()
     {
         await using var agente = await AgenteEmExecucao.IniciarAsync(api, token: "jpa_token-invalido");
@@ -510,7 +529,7 @@ public class AgenteRealTests(ApiFactory api)
                 new GerenciamentoRemoto(Sistema, new TravaGerenciamentoRemoto(Configuracao), NullLogger<GerenciamentoRemoto>.Instance),
                 new TransferenciaArquivos(Arquivos, new TravaTransferenciaArquivos(Configuracao), TimeProvider.System,
                     NullLogger<TransferenciaArquivos>.Instance),
-                Logs,
+                Logs, Metricas,
                 new TransporteTestServer(api), TimeProvider.System, NullLogger<AgenteRuntime>.Instance);
             Runtime.SituacaoAlterada += s => { lock (_historico) { _historico.Add(s); } };
         }
@@ -520,6 +539,7 @@ public class AgenteRealTests(ApiFactory api)
         public ConfiguracaoFixa Configuracao { get; }
         public EstadoMemoria Estado { get; } = new();
         public FilaLogsRemotos Logs { get; } = new();
+        public FilaMetricas Metricas { get; } = new();
         public ColetorFixo Coletor { get; } = new();
         public ProcessoFalso Processo { get; } = new();
         public GerenciadorFixo Sistema { get; } = new();
@@ -561,6 +581,12 @@ public class AgenteRealTests(ApiFactory api)
         {
             var tecnico = await _api.ClienteComoAsync(ApiFactory.Tecnico);
             return await (await tecnico.GetAsync($"/api/dispositivos/{Runtime.DispositivoId}")).EsperarAsync(HttpStatusCode.OK);
+        }
+
+        public async Task<JsonElement> ObterMetricasAsync()
+        {
+            var tecnico = await _api.ClienteComoAsync(ApiFactory.Tecnico);
+            return await tecnico.GetFromJsonAsync<JsonElement>($"/api/dispositivos/{Runtime.DispositivoId}/metricas?periodo=1h");
         }
 
         public async Task<JsonElement[]> ListarLogsAsync()

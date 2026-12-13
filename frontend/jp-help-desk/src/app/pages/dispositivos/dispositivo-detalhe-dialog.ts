@@ -13,6 +13,7 @@ import { AcessoRemotoDispositivo } from './acesso-remoto-dispositivo';
 import { ArquivosDispositivo } from './arquivos-dispositivo';
 import { GerenciamentoDispositivo } from './gerenciamento-dispositivo';
 import { InventarioDispositivo } from './inventario-dispositivo';
+import { MonitoramentoDispositivo } from './monitoramento-dispositivo';
 import { TerminalDispositivo } from './terminal-dispositivo';
 
 export interface DispositivoDetalheDados {
@@ -32,6 +33,7 @@ export interface DispositivoDetalheDados {
     MatProgressBarModule,
     MatTabsModule,
     InventarioDispositivo,
+    MonitoramentoDispositivo,
     TerminalDispositivo,
     AcessoRemotoDispositivo,
     GerenciamentoDispositivo,
@@ -78,6 +80,13 @@ export interface DispositivoDetalheDados {
 
         <mat-tab label="Inventário">
           <app-inventario-dispositivo [dispositivo]="d" />
+        </mat-tab>
+
+        <mat-tab label="Monitoramento">
+          <!-- Só ao abrir a aba: o gráfico relê a cada minuto enquanto está na tela. -->
+          <ng-template matTabContent>
+            <app-monitoramento-dispositivo [dispositivo]="d" />
+          </ng-template>
         </mat-tab>
 
         <mat-tab label="Terminal">

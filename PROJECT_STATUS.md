@@ -16,7 +16,7 @@ processos e serviços; transferência de arquivos pela API (até 100 MB, sem gua
 |---|---|---|
 | 5a | Processos e serviços (listar; encerrar processo; iniciar/parar/reiniciar serviço) | Feita |
 | 5b | Transferência de arquivos (enviar e baixar) | Feita |
-| 5c | Monitoramento contínuo e histórico (CPU, RAM, disco; gráfico; retenção de 30 dias) | Pendente |
+| 5c | Monitoramento contínuo e histórico (CPU, RAM, disco; gráfico; retenção de 30 dias) | Feita |
 | 5d | Alertas e chamados automáticos | Pendente |
 | 5e | Auditoria (tela com filtros) e teste de aceite instalado | Pendente |
 
@@ -206,7 +206,7 @@ o token em texto puro no log do MSI (entrega pela tabela Registry) — corrigido
 1. ~~Declarar a Fase 2 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-09.
 2. ~~Declarar a Fase 3 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-10 (commit 1ee3332).
 3. ~~Declarar a Fase 4 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-12 (commit f50cb26).
-4. Fase 5 — Recursos RMM: decisões aprovadas (ADR-020); partes 5a e 5b feitas; próxima: 5c (monitoramento contínuo e histórico).
+4. Fase 5 — Recursos RMM: decisões aprovadas (ADR-020); partes 5a, 5b e 5c feitas; próxima: 5d (alertas e chamados automáticos).
 
 ## Próximas fases (cada uma depende do aceite da anterior)
 

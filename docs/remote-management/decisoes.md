@@ -947,3 +947,75 @@ Windows em vez da mensagem do agente.
 
 **Limitação:** a cópia de arquivos de outros usuários e de pastas do sistema depende do agente como SYSTEM; isso
 entra no teste de aceite instalado (5e).
+
+### Parte 5c — Monitoramento contínuo e histórico (2026-12-13)
+
+**Como funciona:**
+- **No agente:** a cada minuto, o `AmostradorMetricas` mede, sem WMI:
+  - a CPU, como média do minuto inteiro (diferença entre duas leituras de `GetSystemTimes`). Um pico de 1 s não
+    parece um minuto de CPU cheia;
+  - a memória física em uso (`GlobalMemoryStatusEx`);
+  - os volumes fixos (`DriveInfo`: só discos locais, sem rede, USB removível ou CD).
+
+  O amostrador roda independente da conexão e põe a amostra numa fila de 60 posições (1 hora). O runtime envia a
+  fila pelo hub (`EnviarMetricas`) quando está conectado e só tira o lote da memória depois da confirmação, como
+  nos logs. Offline por mais de 1 hora, as amostras mais antigas são descartadas e o gráfico mostra um buraco.
+- **No servidor:** tabela `AmostrasMetricas` (migration `RemoteManagementFase5Metricas`). Cada linha guarda a CPU, a
+  memória e só o **volume mais cheio** (letra e percentual), que é o que importa para o gráfico e para os alertas
+  da 5d.
+- **Amostras descartadas uma a uma, sem recusar o lote.** O agente reenvia um lote recusado para sempre, então o
+  servidor aceita o lote e joga fora só o que estiver fora das regras:
+  - horário com mais de 2 horas ou mais de 5 minutos no futuro;
+  - percentuais fora de 0 a 100;
+  - mais de 26 volumes;
+  - amostra a menos de 30 s da anterior. Isso também torna o reenvio idempotente e impede que um agente com
+    defeito encha o banco.
+
+  Volume inválido (letra errada, livre maior que o total) fica fora do "mais cheio" sem derrubar a amostra. Um lote
+  com mais de 60 amostras é recusado.
+- **Leitura:** `GET api/dispositivos/{id}/metricas?periodo=` (equipe). Cada período tem um tamanho de ponto:
+
+  | Período | Tamanho do ponto | Pontos |
+  |---|---|---|
+  | 1h | 1 min | 60 |
+  | 24h | 15 min | 96 |
+  | 7d | 1 h | 168 |
+  | 30d | 6 h | 120 |
+
+  O resumo é feito no SQL Server (`DATEDIFF(minute)` mais divisão inteira, `GROUP BY`): só os pontos saem do banco,
+  não as até 43.200 amostras de 30 dias. Cada ponto traz média e pico de CPU e memória e o maior uso de disco. O
+  início do período é alinhado a um múltiplo do tamanho do ponto, para os pontos não mudarem de lugar entre uma
+  atualização e outra.
+- **Retenção:** `LimpezaMetricas` (o primeiro `BackgroundService` da API) apaga a cada hora as amostras com mais de
+  30 dias. Uma falha fica no log e não derruba a API.
+- **Tela:** aba "Monitoramento" no detalhe do dispositivo:
+  - cartões com a última medição e a idade dela, com um aviso quando está antiga (agente online sem medir, ou
+    computador offline);
+  - períodos de 1 hora a 30 dias, relidos a cada minuto;
+  - gráfico em SVG próprio, sem biblioteca nova: um eixo de 0 a 100%, três linhas de 2 px cortadas onde não houve
+    medição, legenda e valor no fim de cada linha quando não encosta em outro;
+  - linha vertical que acompanha o mouse ou as setas do teclado;
+  - leitura dos valores acima do gráfico e uma vista em tabela.
+
+  As cores são os três primeiros tons da paleta categórica, validados para daltonismo com o script da skill de
+  visualização. O contraste baixo no tema claro é compensado pelos rótulos e pela tabela.
+
+**Testes:** agente 465 (3 pulados), com leituras reais do Windows (tempos de CPU, memória, disco do sistema), o
+cálculo da CPU, a fila e o laço com relógio manual. Backend 220: 7 de `MetricasTests` (descarte, reenvio,
+resumo em média e pico, retenção, perfis) e 1 com o agente real (amostras guardadas antes da conexão chegam ao
+histórico). Frontend 178. Mutação no backend: 4 mutantes nas regras de descarte, todos mortos depois de o teste de
+descarte ganhar a contagem no banco e o caso do volume inválido sozinho.
+
+**E2E real** com o agente de desenvolvimento, a API e o Edge headless:
+- uma amostra por minuto;
+- memória e disco conferidos contra o Windows por outro caminho (CIM e `DriveInfo`);
+- os quatro períodos, e período inválido → 400;
+- a aba com cartões, três linhas, leitura pelo teclado e pelo mouse, 24 horas e tabela;
+- **API derrubada por 2,5 minutos com o agente rodando:** as 4 amostras desse período chegaram depois, sem buraco no
+  histórico.
+
+**Achados corrigidos:**
+- A dica flutuante cobria as linhas de memória e disco no fim do gráfico; virou uma leitura fixa acima do desenho.
+- Com a API em erro, a aba lia o valor do recurso antes de conferir o erro e quebrava.
+- Faltava documentação XML nos parâmetros de `PontoMetrica`, o que o `-warnaserror` só acusou numa compilação
+  completa (a incremental reaproveitou uma DLL compilada sem `-warnaserror`).

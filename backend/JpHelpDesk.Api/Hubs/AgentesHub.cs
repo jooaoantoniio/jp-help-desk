@@ -3,6 +3,8 @@ using JpHelpDesk.Api.DTOs.AcessoRemoto;
 using JpHelpDesk.Api.DTOs.Agentes;
 using JpHelpDesk.Api.DTOs.Arquivos;
 using JpHelpDesk.Api.DTOs.Gerenciamento;
+using JpHelpDesk.Api.DTOs.Metricas;
+using JpHelpDesk.Api.Exceptions;
 using JpHelpDesk.Api.Infrastructure.Authentication;
 using JpHelpDesk.Api.Models;
 using JpHelpDesk.Api.Repositories;
@@ -24,6 +26,7 @@ public class AgentesHub(
     ISessaoRemotaService sessoes,
     IGerenciamentoRemotoService gerenciamento,
     IArquivosRemotosService arquivos,
+    IMetricasService metricas,
     PedidosAgente pedidos,
     TimeProvider timeProvider,
     ILogger<AgentesHub> logger) : Hub
@@ -124,6 +127,29 @@ public class AgentesHub(
                 RecebidoEm = agora
             }));
         await dispositivos.SalvarAlteracoesAsync(Context.ConnectionAborted);
+    }
+
+    // ---------- Monitoramento contínuo (Fase 5c) ----------
+
+    /// <summary>Lote de amostras (uma por minuto). Amostras fora das regras são descartadas sem recusar o lote.</summary>
+    public async Task EnviarMetricas(IReadOnlyList<AmostraMetricasAgente?> amostras)
+    {
+        if (amostras.Count == 0)
+        {
+            return;
+        }
+
+        var id = DispositivoId();
+        await GarantirAtivoAsync(id);
+
+        try
+        {
+            await metricas.RegistrarAsync(id, amostras, Context.ConnectionAborted);
+        }
+        catch (RegraNegocioException e)
+        {
+            throw new HubException(e.Message);
+        }
     }
 
     // ---------- Terminal remoto (Fase 3) ----------

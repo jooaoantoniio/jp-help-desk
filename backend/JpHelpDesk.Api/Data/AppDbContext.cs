@@ -21,6 +21,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<ComandoRemoto> ComandosRemotos => Set<ComandoRemoto>();
     public DbSet<SaidaComando> SaidasComando => Set<SaidaComando>();
     public DbSet<SessaoRemota> SessoesRemotas => Set<SessaoRemota>();
+    public DbSet<AmostraMetrica> AmostrasMetricas => Set<AmostraMetrica>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -6,13 +6,15 @@ namespace HelpDesk.Agent.Service;
 /// Serviço em segundo plano: executa o <see cref="AgenteRuntime"/> enquanto o Windows Service estiver de pé.
 /// Roda na sessão 0 (sem interface gráfica), independente de haver usuário logado.
 /// </summary>
-public sealed class AgenteWorker(AgenteRuntime runtime, ILogger<AgenteWorker> logger) : BackgroundService
+public sealed class AgenteWorker(AgenteRuntime runtime, AmostradorMetricas metricas, ILogger<AgenteWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("JP Help Desk Agent {Versao} iniciado.", Versao.Atual);
         runtime.SituacaoAlterada += situacao => logger.LogDebug("Situação: {Situacao}", situacao);
 
+        // O monitoramento mede a cada minuto mesmo sem conexão; o runtime envia o que estiver na fila.
+        var monitoramento = metricas.ExecutarAsync(stoppingToken);
         try
         {
             await runtime.ExecutarAsync(stoppingToken);
@@ -25,6 +27,7 @@ public sealed class AgenteWorker(AgenteRuntime runtime, ILogger<AgenteWorker> lo
             throw;
         }
 
+        await monitoramento;
         logger.LogInformation("JP Help Desk Agent encerrado.");
     }
 }

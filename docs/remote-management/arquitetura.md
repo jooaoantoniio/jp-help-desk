@@ -59,6 +59,7 @@ flowchart LR
 | Remote Sessions, WebRTC Signaling | Hubs `/hubs/acesso-remoto` (técnico) e `/hubs/agentes` (agente), `GET /api/dispositivos/{id}/sessoes-remotas` — `SessaoRemotaService`, `PermissaoAcessoNaoAssistidoService` (Fase 4) |
 | Processos e serviços | `GET /api/dispositivos/{id}/processos`, `GET …/servicos`, `POST …/processos/{pid}/encerramento`, `POST …/servicos/{nome}/acoes`, `PUT /api/usuarios/{id}/gerenciamento-remoto` — `GerenciamentoRemotoService`, `PermissaoGerenciamentoService`, `PedidosAgente` (Fase 5a, ADR-020) |
 | Arquivos | `GET /api/dispositivos/{id}/arquivos?caminho=`, `POST …/arquivos/download`, `POST …/arquivos/envio?pasta&nome&motivo` (até 100 MB, sem guardar no servidor), `PUT /api/usuarios/{id}/transferencia-arquivos` — `ArquivosRemotosService`, `PermissaoTransferenciaService`, `PedidosAgente` (Fase 5b, ADR-020) |
+| Monitoramento | `GET /api/dispositivos/{id}/metricas?periodo=1h\|24h\|7d\|30d` (pontos resumidos no SQL Server); método do hub `EnviarMetricas` — `MetricasService`, `MetricaRepository`, `LimpezaMetricas` (retenção de 30 dias, a cada hora) (Fase 5c, ADR-020) |
 | TURN (relay WebRTC) | coturn 4.19.2 no `docker-compose.yml` (perfil `turn`), credenciais de 10 min emitidas pela API — `ServidoresIce` (ADR-019) |
 
 ### Banco de dados (mesmo banco, 4 tabelas novas)
@@ -194,6 +195,8 @@ Na Fase 5 (parte 5a), o par do gerenciamento de processos e serviços: `Usuarios
 `Dispositivos.GerenciamentoRemotoHabilitado` (migration `RemoteManagementFase5Gerenciamento`, ADR-020).
 Na parte 5b, o par da transferência de arquivos: `Usuarios.TransferenciaArquivos` e
 `Dispositivos.TransferenciaArquivosHabilitado` (migration `RemoteManagementFase5Arquivos`).
+Na parte 5c, a tabela `AmostrasMetricas` (uma linha por minuto por dispositivo: CPU, memória e o volume mais cheio;
+índices por dispositivo + data e por data; apagadas depois de 30 dias), migration `RemoteManagementFase5Metricas`.
 
 ### Acesso remoto (Fase 4: mais 1 tabela)
 

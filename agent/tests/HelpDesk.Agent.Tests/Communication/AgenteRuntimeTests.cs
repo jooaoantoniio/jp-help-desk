@@ -97,7 +97,7 @@ public class AgenteRuntimeTests
             new GerenciamentoRemoto(new GerenciadorDeTeste(), new TravaGerenciamentoRemoto(config), NullLogger<GerenciamentoRemoto>.Instance),
             new TransferenciaArquivos(new ArquivosDeTeste(), new TravaTransferenciaArquivos(config), TimeProvider.System,
                 NullLogger<TransferenciaArquivos>.Instance),
-            new FilaLogsRemotos(), new TransporteFalso(handler), TimeProvider.System, NullLogger<AgenteRuntime>.Instance);
+            new FilaLogsRemotos(), new FilaMetricas(), new TransporteFalso(handler), TimeProvider.System, NullLogger<AgenteRuntime>.Instance);
         return (runtime, config, estado);
     }
 
