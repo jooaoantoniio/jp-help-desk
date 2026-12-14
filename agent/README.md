@@ -102,6 +102,23 @@ Os alertas são calculados no servidor; o agente não ganhou nada novo para eles
 Cada alerta abre um chamado ligado ao computador e é resolvido sozinho quando a situação normaliza. Regras:
 [ADR-020](../docs/remote-management/decisoes.md).
 
+## Auditoria (Fase 5e)
+
+Tudo o que o agente faz a pedido de alguém vai para a trilha de auditoria do servidor:
+
+- registro;
+- terminal e acesso remoto;
+- processos e serviços;
+- arquivos;
+- alertas.
+
+O ADMIN consulta a trilha na tela **Auditoria**, com filtros por computador, quem fez, tipo, ação, período e texto. Ele
+também pode exportar o resultado em CSV. A aba Auditoria do detalhe do computador tem um link para a tela já filtrada.
+
+O teste de aceite com o agente instalado (serviço SYSTEM com `GERENCIAMENTO_REMOTO=1` e `TRANSFERENCIA_ARQUIVOS=1`) usa um
+serviço descartável criado só para o teste. Nenhum serviço do Windows é parado. Detalhes:
+[ADR-020, parte 5e](../docs/remote-management/decisoes.md).
+
 ## Transferência de arquivos (Fase 5b)
 
 A aba **Arquivos** do detalhe do dispositivo navega pelas pastas do computador, baixa arquivos e envia arquivos

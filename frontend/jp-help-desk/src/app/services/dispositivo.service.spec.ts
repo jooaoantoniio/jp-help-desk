@@ -20,16 +20,6 @@ describe('DispositivoService', () => {
     http.verify();
   });
 
-  it('auditoria filtra pelo dispositivo', () => {
-    const { service, http } = criar();
-
-    service.auditoria('abc-123', { tamanhoPagina: 50 }).subscribe();
-
-    const req = http.expectOne((r) => r.url === '/api/dispositivos/auditoria');
-    expect(req.request.params.get('dispositivoId')).toBe('abc-123');
-    expect(req.request.params.get('tamanhoPagina')).toBe('50');
-  });
-
   it('usa os verbos e rotas do backend para revogar e para tokens', () => {
     const { service, http } = criar();
 

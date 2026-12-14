@@ -1098,3 +1098,92 @@ As regras voltaram ao padrão no fim.
   minutos, o que é o comportamento esperado.
 - **Duplicatas antigas:** os dois registros antigos e duplicados de DESKTOP-VF9B2T8 no banco de desenvolvimento
   abriram alertas OFFLINE (27 horas e 3 dias sem contato). Revogar esses registros resolve os alertas.
+
+### Parte 5e — Auditoria com filtros e aceite instalado (2026-12-14)
+
+**Decisões tomadas com o usuário nesta parte:**
+1. **Exportar em CSV.** O botão "Exportar CSV" baixa os eventos do filtro atual:
+   - até 10.000 eventos, os mais recentes;
+   - UTF-8 com BOM e separador ";", para abrir direto no Excel em português;
+   - horários no fuso do navegador.
+
+   A própria exportação vai para a auditoria (`AUDITORIA_EXPORTADA`, com os filtros usados).
+2. **Serviço de teste próprio no aceite.** O teste com o agente instalado inicia, para e reinicia um serviço
+   descartável (`JpHelpDeskServicoTeste`, rodando como LocalService). O script cria esse serviço e o remove no fim.
+   Nenhum serviço do Windows é tocado.
+
+**Como funciona:**
+- **Rótulos no servidor:** `CatalogoAuditoria` tem o código, o rótulo em português e o grupo de cada ação. Ele fica no
+  servidor porque o CSV também precisa dos rótulos. Antes, a lista ficava no frontend e não tinha as ações das fases
+  4 e 5d.
+  - Um teste compara o catálogo com todas as constantes de `AcoesAuditoria`, então uma ação nova sem rótulo quebra o
+    build.
+  - Uma ação que não está no catálogo, como as de registros antigos, aparece pelo próprio código.
+- **Filtros** (`GET /api/dispositivos/auditoria`), mais recentes primeiro:
+  - computador;
+  - quem fez, ou "sem usuário" (agente e alertas automáticos);
+  - grupo e ação, validados pelo catálogo (desconhecido → 400);
+  - período;
+  - texto nos detalhes, até 200 caracteres. O `Contains` vira `LIKE` com escape, então `%` e `_` são procurados
+    literalmente.
+- **Nome do computador:** cada evento vem com o nome por um LEFT JOIN, sem chave estrangeira. A auditoria sobrevive à
+  limpeza de dispositivos: um computador apagado aparece pelo Id.
+- **Opções dos filtros** (`.../auditoria/opcoes`): só quem e o que aparece na auditoria, inclusive pessoas desativadas
+  e computadores revogados ou apagados. Quem já saiu continua respondendo pelo que fez.
+- **CSV injection:** os detalhes trazem texto digitado por pessoas (comandos, motivos, caminhos). Uma célula que começa
+  com `= + - @`, tabulação ou quebra de linha ganha um apóstrofo na frente, para o Excel tratá-la como texto e não
+  como fórmula. Toda célula vai entre aspas, com as aspas internas dobradas.
+- **Fuso:** o navegador informa o nome IANA (`Intl`). Um fuso desconhecido vira UTC, e o cabeçalho da coluna diz qual
+  foi usado.
+- **Tela "Auditoria"** (menu do ADMIN):
+  - os filtros ficam na URL, como na lista de chamados, então o link de uma investigação pode ser compartilhado;
+  - tabela no desktop e cartões no celular;
+  - aviso quando o filtro passa do limite de 10.000 da exportação.
+
+  A aba Auditoria do computador ganhou o link "Ver todos na tela Auditoria", que abre a tela já filtrada por ele.
+
+**Testes:**
+- **Backend 269:**
+  - `AuditoriaTests` (13 de integração): filtros combinados, limites incluídos, texto literal, paginação, 400 por
+    campo, só ADMIN, opções com pessoa desativada e computador revogado ou apagado, CSV, fuso desconhecido e limite da
+    exportação;
+  - `CatalogoAuditoriaTests` (15 de unidade): catálogo completo, células do CSV e fuso.
+- **Mutação:** 6 mutantes, todos mortos:
+  - célula sem o apóstrofo;
+  - "sem usuário" ignorado;
+  - grupo ignorado;
+  - exportação sem registro;
+  - período com `<` em vez de `<=`;
+  - ação fora do catálogo.
+- **Frontend 205:** página, filtros na URL e serviço.
+
+**Aceite com o agente instalado** (scratchpad `aceite-5e.ps1` + `e2e/auditoria5e.js`, Edge headless), feito com o
+serviço como SYSTEM e as travas `GERENCIAMENTO_REMOTO=1` e `TRANSFERENCIA_ARQUIVOS=1`. Conferido:
+- os processos de outras contas, como o do serviço de teste em LocalService;
+- encerrar um processo que o próprio script iniciou;
+- parar, iniciar e reiniciar o serviço de teste de verdade (o reinício troca o PID);
+- o alerta de serviço com chamado ALTA ligado ao computador, resolvido quando o serviço volta;
+- 5 MB enviados e baixados com o mesmo SHA-256;
+- `System32\config` recusada mesmo como SYSTEM;
+- as métricas do serviço instalado;
+- a trilha com todas as ações, o CSV e a tela: menu, filtro pela URL, tipo, busca, download e o link do computador.
+
+No fim, o script desinstalou o agente sem sobras e revogou o dispositivo. Também removeu o serviço e as pastas de
+teste, devolveu as permissões e a regra e tirou o certificado.
+
+**Achados:**
+- **Campo vazio por um instante:** com a API ocupada, as linhas chegam antes das opções dos filtros. O campo
+  "Computador" só mostra o nome quando as opções chegam. Não é bug, porque o filtro já está aplicado. Um teste de
+  unidade cobre essa ordem.
+- **Expectativas erradas no script:** na primeira rodada, duas verificações do script de aceite estavam erradas. O
+  produto estava certo nos dois casos:
+  - o Windows em português mostra a conta como "AUTORIDADE NT\SERVIÇO LOCAL", então agora o script compara pelo SID;
+  - a pasta protegida responde 409, como na 5b, e não 400.
+- **Esperas fixas no E2E:** a segunda rodada mostrou que o E2E lia as linhas com uma espera fixa, antes de a lista
+  recarregar. Agora ele espera a lista e o botão de exportar.
+- **SQL Express local:** às vezes estoura o tempo (erro -2) na primeira consulta depois de um tempo parado, no seed da
+  subida da API e também na criação do banco de testes. A terceira rodada parou por isso antes de começar. O script
+  agora tenta subir a API até 3 vezes.
+  - Isso é do ambiente local, não do código.
+  - Provável causa: o `AUTO_CLOSE` ligado, que é o padrão dos bancos criados no SQL Express.
+- **Rodada final:** 0 falhas no aceite e todas as verificações do E2E OK.

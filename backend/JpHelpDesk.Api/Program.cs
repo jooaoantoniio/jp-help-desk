@@ -69,6 +69,7 @@ builder.Services.AddScoped<IDispositivoRepository, DispositivoRepository>();
 builder.Services.AddScoped<ITokenRegistroRepository, TokenRegistroRepository>();
 builder.Services.AddScoped<IAuditoriaRepository, AuditoriaRepository>();
 builder.Services.AddScoped<IAuditoriaService, AuditoriaService>();
+builder.Services.AddScoped<IConsultaAuditoriaService, ConsultaAuditoriaService>();
 builder.Services.AddScoped<IAgenteService, AgenteService>();
 builder.Services.AddScoped<IDispositivoService, DispositivoService>();
 builder.Services.AddScoped<IInventarioRepository, InventarioRepository>();

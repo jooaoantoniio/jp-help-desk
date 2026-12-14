@@ -6,7 +6,6 @@ import { Paginacao, ResultadoPaginado } from '../models/comum';
 import {
   Dispositivo,
   DispositivoFiltro,
-  EventoAuditoria,
   LogAgente,
   ResumoDispositivos,
   TokenRegistro,
@@ -18,7 +17,7 @@ import { paraHttpParams } from './http-params';
 
 /**
  * Remote Management (/api/dispositivos). Leitura: ADMIN e TECNICO.
- * Revogação, tokens de instalação e auditoria: somente ADMIN (a API responde 403 aos demais).
+ * Revogação e tokens de instalação: somente ADMIN (a API responde 403 aos demais). A auditoria fica em AuditoriaService.
  */
 @Injectable({ providedIn: 'root' })
 export class DispositivoService {
@@ -53,12 +52,6 @@ export class DispositivoService {
 
   revogar(id: string): Observable<void> {
     return this.http.delete<void>(`${this.url}/${id}`);
-  }
-
-  auditoria(dispositivoId: string, paginacao: Paginacao = {}): Observable<ResultadoPaginado<EventoAuditoria>> {
-    return this.http.get<ResultadoPaginado<EventoAuditoria>>(`${this.url}/auditoria`, {
-      params: paraHttpParams({ dispositivoId, ...paginacao }),
-    });
   }
 
   listarTokens(): Observable<TokenRegistro[]> {

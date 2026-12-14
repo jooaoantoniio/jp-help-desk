@@ -52,7 +52,7 @@ flowchart LR
 | Agent Authentication | `POST /api/agentes/desafio` + `POST /api/agentes/autenticar` — desafio-resposta ECDSA |
 | Device Management | `GET/DELETE /api/dispositivos…`, tokens de instalação — `DispositivoService` |
 | Agent Communication | Hub SignalR `/hubs/agentes` (WebSocket; WSS com TLS) — `AgentesHub` |
-| Audit Logs | Tabela `EventosAuditoria`, `GET /api/dispositivos/auditoria` — `AuditoriaService` |
+| Audit Logs | Tabela `EventosAuditoria` (só inserção) — `AuditoriaService` grava; `ConsultaAuditoriaService` consulta: `GET /api/dispositivos/auditoria` (filtros: computador, quem fez ou "sem usuário", grupo, ação, período, texto), `GET .../auditoria/opcoes`, `GET .../auditoria/exportacao` (CSV, até 10.000, registrada como `AUDITORIA_EXPORTADA`); rótulos e grupos em `CatalogoAuditoria`; tela **Auditoria** só do ADMIN (Fase 5e, ADR-020) |
 | Logs remotos do agente | Tabela `LogsAgente`, hub `EnviarLogs`, `GET /api/dispositivos/{id}/logs` |
 | Device Inventory | `POST /api/agentes/inventario` (agente), `GET /api/dispositivos/{id}/inventario`, `POST …/inventario/solicitacoes` — `InventarioService` (Fase 2) |
 | Remote Commands | `POST/GET /api/dispositivos/{id}/comandos…`, `PUT /api/usuarios/{id}/terminal-remoto`, hub `ExecutarComando`/`CancelarComando` — `ComandoRemotoService`, `PermissaoTerminalService` (Fase 3) |

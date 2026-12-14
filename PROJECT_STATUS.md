@@ -1,12 +1,12 @@
 # PROJECT_STATUS — HelpDesk Remote Management
 
-Última atualização: 2026-12-12
+Última atualização: 2026-12-14
 
 Arquitetura: [docs/remote-management/arquitetura.md](docs/remote-management/arquitetura.md) ·
 Decisões: [docs/remote-management/decisoes.md](docs/remote-management/decisoes.md) ·
 Agente: [agent/README.md](agent/README.md)
 
-## Fase 5 — Recursos RMM (em andamento)
+## Fase 5 — Recursos RMM (partes feitas; aguardando o aceite)
 
 Decisões aprovadas (ADR-020): permissão própria "Gerenciamento remoto" + trava `GERENCIAMENTO_REMOTO=1` para agir em
 processos e serviços; transferência de arquivos pela API (até 100 MB, sem guardar o arquivo, permissão + trava
@@ -18,7 +18,7 @@ processos e serviços; transferência de arquivos pela API (até 100 MB, sem gua
 | 5b | Transferência de arquivos (enviar e baixar) | Feita |
 | 5c | Monitoramento contínuo e histórico (CPU, RAM, disco; gráfico; retenção de 30 dias) | Feita |
 | 5d | Alertas e chamados automáticos (offline, CPU, RAM, disco, serviço monitorado; regras do ADMIN) | Feita |
-| 5e | Auditoria (tela com filtros) e teste de aceite instalado | Pendente |
+| 5e | Auditoria (tela com filtros e exportação CSV) e teste de aceite instalado | Feita |
 
 ## Fase 4 — Acesso remoto (WebRTC) (**aceita** em 2026-12-12; Fase 5 liberada)
 
@@ -206,7 +206,7 @@ o token em texto puro no log do MSI (entrega pela tabela Registry) — corrigido
 1. ~~Declarar a Fase 2 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-09.
 2. ~~Declarar a Fase 3 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-10 (commit 1ee3332).
 3. ~~Declarar a Fase 4 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-12 (commit f50cb26).
-4. Fase 5 — Recursos RMM: decisões aprovadas (ADR-020); partes 5a, 5b, 5c e 5d feitas; próxima: 5e (auditoria com filtros e teste de aceite instalado).
+4. Fase 5 — Recursos RMM: decisões aprovadas (ADR-020); partes 5a a 5e feitas, com aceite instalado; falta o responsável declarar a Fase 5 aceita.
 
 ## Próximas fases (cada uma depende do aceite da anterior)
 

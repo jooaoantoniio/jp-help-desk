@@ -1,0 +1,181 @@
+<div class="page-header">
+  <div>
+    <h1>Auditoria</h1>
+    <p>Quem fez o quê, em qual computador e quando: terminal, acesso remoto, processos e serviços, arquivos, alertas e permissões.</p>
+  </div>
+  <button mat-stroked-button type="button" (click)="exportar()" [disabled]="exportando() || total() === 0" data-testid="exportar">
+    <mat-icon>download</mat-icon>
+    {{ exportando() ? 'Exportando…' : 'Exportar CSV' }}
+  </button>
+</div>
+
+@if (mensagemExportacao()) {
+  <p class="aviso" role="status" data-testid="mensagem-exportacao">{{ mensagemExportacao() }}</p>
+}
+@if (erroExportacao()) {
+  <p class="aviso aviso--erro" role="alert">{{ erroExportacao() }}</p>
+}
+
+<!-- ---------- Filtros ---------- -->
+<form class="card filtros" [formGroup]="form" (ngSubmit)="filtrar()">
+  <mat-form-field appearance="outline" class="filtros__busca" subscriptSizing="dynamic">
+    <mat-label>Buscar nos detalhes</mat-label>
+    <mat-icon matPrefix>search</mat-icon>
+    <input matInput formControlName="texto" maxlength="200" placeholder="comando, caminho, serviço, motivo…" />
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Computador</mat-label>
+    <mat-select formControlName="dispositivoId">
+      <mat-option [value]="null">Todos</mat-option>
+      @for (d of dispositivos(); track d.id) {
+        <mat-option [value]="d.id">{{ rotuloDispositivo(d) }}</mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Feito por</mat-label>
+    <mat-select formControlName="usuario">
+      <mat-option [value]="null">Todos</mat-option>
+      <mat-option value="sem">Agente ou sistema (sem pessoa)</mat-option>
+      @for (u of usuarios(); track u.id) {
+        <mat-option [value]="u.id">{{ u.nome }}</mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Tipo</mat-label>
+    <mat-select formControlName="grupo">
+      <mat-option [value]="null">Todos</mat-option>
+      @for (g of grupos(); track g) {
+        <mat-option [value]="g">{{ g }}</mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Ação</mat-label>
+    <mat-select formControlName="acao">
+      <mat-option [value]="null">Todas</mat-option>
+      @for (a of acoes(); track a.codigo) {
+        <mat-option [value]="a.codigo">{{ a.rotulo }}</mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>De</mat-label>
+    <input matInput type="date" formControlName="de" />
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Até</mat-label>
+    <input matInput type="date" formControlName="ate" />
+  </mat-form-field>
+
+  <div class="filtros__acoes">
+    <button mat-button type="button" (click)="limpar()" [disabled]="totalFiltros() === 0">Limpar filtros</button>
+    <button mat-flat-button type="submit">Aplicar filtros</button>
+  </div>
+</form>
+
+@if (opcoes.error()) {
+  <p class="aviso aviso--erro" role="alert">Não foi possível carregar as opções dos filtros: {{ erro(opcoes.error()) }}</p>
+}
+
+<!-- ---------- Resultados ---------- -->
+<section class="card resultados" aria-live="polite">
+  @if (eventos.isLoading()) {
+    <mat-progress-bar mode="indeterminate" class="resultados__progresso" />
+  }
+
+  @if (eventos.error()) {
+    <div class="resultados__estado" role="alert">
+      <mat-icon aria-hidden="true">cloud_off</mat-icon>
+      <p>{{ erro(eventos.error()) }}</p>
+      <button mat-stroked-button type="button" (click)="eventos.reload()">Tentar novamente</button>
+    </div>
+  } @else if (eventos.hasValue()) {
+    @let pagina = eventos.value();
+
+    @if (pagina.totalItens === 0) {
+      <div class="resultados__estado">
+        <mat-icon aria-hidden="true">search_off</mat-icon>
+        <p>{{ totalFiltros() ? 'Nenhum evento encontrado com esses filtros.' : 'Nenhum evento registrado ainda.' }}</p>
+        @if (totalFiltros()) {
+          <button mat-stroked-button type="button" (click)="limpar()">Limpar filtros</button>
+        }
+      </div>
+    } @else {
+      <p class="resultados__total" data-testid="total">
+        {{ pagina.totalItens }} evento(s){{ pagina.totalItens > maximoExportacao ? ' · a exportação leva os ' + maximoExportacao + ' mais recentes' : '' }}
+      </p>
+
+      @if (ehMobile()) {
+        <ul class="cartoes" role="list">
+          @for (e of pagina.itens; track e.id) {
+            <li class="cartao">
+              <span class="cartao__topo">
+                <strong>{{ e.acaoDescricao }}</strong>
+                <span class="cartao__meta">{{ e.ocorridoEm | date: 'dd/MM/yyyy HH:mm:ss' }}</span>
+              </span>
+              <span class="cartao__meta">{{ e.usuario?.nome ?? 'Agente ou sistema' }} · {{ computador(e) }}</span>
+              <span class="detalhes">{{ e.detalhes }}</span>
+            </li>
+          }
+        </ul>
+      } @else {
+        <div class="tabela">
+          <table mat-table [dataSource]="pagina.itens">
+            <ng-container matColumnDef="ocorridoEm">
+              <th mat-header-cell *matHeaderCellDef>Quando</th>
+              <td mat-cell *matCellDef="let e" class="tabela__data">{{ e.ocorridoEm | date: 'dd/MM/yyyy HH:mm:ss' }}</td>
+            </ng-container>
+
+            <ng-container matColumnDef="acao">
+              <th mat-header-cell *matHeaderCellDef>Ação</th>
+              <td mat-cell *matCellDef="let e">
+                <span class="tabela__acao">{{ e.acaoDescricao }}</span>
+                <span class="tabela__codigo">{{ e.acao }}</span>
+              </td>
+            </ng-container>
+
+            <ng-container matColumnDef="usuario">
+              <th mat-header-cell *matHeaderCellDef>Feito por</th>
+              <td mat-cell *matCellDef="let e" [class.tabela__vazio]="!e.usuario">{{ e.usuario?.nome ?? 'Agente ou sistema' }}</td>
+            </ng-container>
+
+            <ng-container matColumnDef="computador">
+              <th mat-header-cell *matHeaderCellDef>Computador</th>
+              <td mat-cell *matCellDef="let e" [class.tabela__vazio]="!e.hostname">{{ computador(e) }}</td>
+            </ng-container>
+
+            <ng-container matColumnDef="detalhes">
+              <th mat-header-cell *matHeaderCellDef>Detalhes</th>
+              <td mat-cell *matCellDef="let e" class="detalhes">{{ e.detalhes }}</td>
+            </ng-container>
+
+            <ng-container matColumnDef="ip">
+              <th mat-header-cell *matHeaderCellDef>IP</th>
+              <td mat-cell *matCellDef="let e" class="tabela__ip">{{ e.ip ?? '–' }}</td>
+            </ng-container>
+
+            <tr mat-header-row *matHeaderRowDef="colunas"></tr>
+            <tr mat-row *matRowDef="let e; columns: colunas"></tr>
+          </table>
+        </div>
+      }
+
+      <mat-paginator
+        [length]="pagina.totalItens"
+        [pageIndex]="filtro().pagina - 1"
+        [pageSize]="filtro().tamanhoPagina"
+        [pageSizeOptions]="[20, 50]"
+        (page)="paginar($event)"
+        aria-label="Paginação da auditoria"
+      />
+    }
+  }
+</section>

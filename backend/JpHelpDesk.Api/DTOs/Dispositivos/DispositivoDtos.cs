@@ -97,21 +97,98 @@ public record TokenRegistroResponse(
 /// <summary>Token recém-criado: a única resposta que contém o valor do token.</summary>
 public record TokenRegistroCriadoResponse(string Token, TokenRegistroResponse Dados);
 
-public class AuditoriaQuery : PaginacaoQuery
+/// <summary>Filtros da trilha de auditoria (a tela e a exportação CSV usam os mesmos).</summary>
+public class AuditoriaQuery : PaginacaoQuery, IValidatableObject
 {
+    public const int TamanhoMaximoTexto = 200;
+
     public Guid? DispositivoId { get; set; }
+
+    /// <summary>Quem fez a ação.</summary>
+    public int? UsuarioId { get; set; }
+
+    /// <summary>Somente ações sem pessoa: as do agente e as automáticas do sistema (alertas, por exemplo).</summary>
+    public bool SemUsuario { get; set; }
+
+    /// <summary>Código exato da ação (ex.: SERVICO_PARADO).</summary>
+    public string? Acao { get; set; }
+
+    /// <summary>Grupo de ações (ex.: "Terminal remoto"); ver GET api/dispositivos/auditoria/opcoes.</summary>
+    public string? Grupo { get; set; }
+
+    /// <summary>Ocorridos a partir desta data/hora (ISO 8601).</summary>
+    public DateTimeOffset? De { get; set; }
+
+    /// <summary>Ocorridos até esta data/hora (ISO 8601).</summary>
+    public DateTimeOffset? Ate { get; set; }
+
+    /// <summary>Trecho contido nos detalhes (comando, caminho, motivo...).</summary>
+    public string? Texto { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (De.HasValue && Ate.HasValue && De > Ate)
+        {
+            yield return new ValidationResult("A data inicial deve ser menor ou igual à data final.", [nameof(De), nameof(Ate)]);
+        }
+
+        if (SemUsuario && UsuarioId.HasValue)
+        {
+            yield return new ValidationResult("Escolha um usuário ou \"sem usuário\", não os dois.", [nameof(UsuarioId), nameof(SemUsuario)]);
+        }
+
+        if (!string.IsNullOrEmpty(Acao) && !CatalogoAuditoria.Existe(Acao))
+        {
+            yield return new ValidationResult("Ação de auditoria desconhecida.", [nameof(Acao)]);
+        }
+
+        if (!string.IsNullOrEmpty(Grupo) && !CatalogoAuditoria.GrupoExiste(Grupo))
+        {
+            yield return new ValidationResult("Grupo de ações desconhecido.", [nameof(Grupo)]);
+        }
+
+        if (Texto?.Length > TamanhoMaximoTexto)
+        {
+            yield return new ValidationResult($"O texto da busca deve ter no máximo {TamanhoMaximoTexto} caracteres.", [nameof(Texto)]);
+        }
+    }
 }
+
+/// <summary>Um evento já com os nomes de quem fez e do computador (que pode ter sido apagado: aí só fica o Id).</summary>
+public record LinhaAuditoria(
+    long Id,
+    string Acao,
+    int? UsuarioId,
+    string? UsuarioNome,
+    Guid? DispositivoId,
+    string? Hostname,
+    string Detalhes,
+    string? Ip,
+    DateTimeOffset OcorridoEm);
 
 public record EventoAuditoriaResponse(
     long Id,
     string Acao,
+    string AcaoDescricao,
     ReferenciaResponse? Usuario,
     Guid? DispositivoId,
+    string? Hostname,
     string Detalhes,
     string? Ip,
     DateTimeOffset OcorridoEm)
 {
-    public static EventoAuditoriaResponse FromEntity(EventoAuditoria e) => new(
-        e.Id, e.Acao, e.Usuario is null ? null : new ReferenciaResponse(e.Usuario.Id, e.Usuario.Nome),
-        e.DispositivoId, e.Detalhes, e.Ip, e.OcorridoEm);
+    public static EventoAuditoriaResponse FromLinha(LinhaAuditoria l) => new(
+        l.Id, l.Acao, CatalogoAuditoria.Rotulo(l.Acao),
+        l.UsuarioId is { } id ? new ReferenciaResponse(id, l.UsuarioNome ?? string.Empty) : null,
+        l.DispositivoId, l.Hostname, l.Detalhes, l.Ip, l.OcorridoEm);
 }
+
+/// <summary>Valores possíveis dos filtros da tela de auditoria.</summary>
+public record OpcoesAuditoriaResponse(
+    IReadOnlyList<AcaoAuditoria> Acoes,
+    IReadOnlyList<string> Grupos,
+    IReadOnlyList<ReferenciaResponse> Usuarios,
+    IReadOnlyList<DispositivoAuditadoResponse> Dispositivos);
+
+/// <summary>Computador que aparece na auditoria; <see cref="Hostname"/> nulo quando o registro foi apagado.</summary>
+public record DispositivoAuditadoResponse(Guid Id, string? Hostname, bool Ativo);

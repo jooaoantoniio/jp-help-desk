@@ -89,46 +89,6 @@ export interface TokenRegistroCriado {
   dados: TokenRegistro;
 }
 
-export interface EventoAuditoria {
-  id: number;
-  acao: string;
-  usuario: Referencia | null;
-  dispositivoId: string | null;
-  detalhes: string;
-  ip: string | null;
-  ocorridoEm: string;
-}
-
-/** Rótulos das ações de auditoria (o texto técnico continua disponível na API). */
-export const ACAO_AUDITORIA_LABEL: Record<string, string> = {
-  TOKEN_REGISTRO_CRIADO: 'Token de instalação criado',
-  TOKEN_REGISTRO_REVOGADO: 'Token de instalação revogado',
-  DISPOSITIVO_REGISTRADO: 'Computador registrado',
-  REGISTRO_RECUSADO: 'Registro recusado',
-  DISPOSITIVO_REVOGADO: 'Computador revogado',
-  AUTENTICACAO_AGENTE_RECUSADA: 'Autenticação do agente recusada',
-  INVENTARIO_SOLICITADO: 'Inventário solicitado',
-  COMANDO_SOLICITADO: 'Comando executado (terminal remoto)',
-  COMANDO_CANCELADO: 'Comando cancelado',
-  COMANDO_NEGADO: 'Comando negado (sem permissão)',
-  PERMISSAO_TERMINAL_CONCEDIDA: 'Permissão de terminal concedida',
-  PERMISSAO_TERMINAL_REVOGADA: 'Permissão de terminal retirada',
-  PERMISSAO_GERENCIAMENTO_CONCEDIDA: 'Permissão de gerenciamento concedida',
-  PERMISSAO_GERENCIAMENTO_REVOGADA: 'Permissão de gerenciamento retirada',
-  GERENCIAMENTO_NEGADO: 'Ação em processo/serviço negada (sem permissão)',
-  PROCESSO_ENCERRADO: 'Processo encerrado',
-  SERVICO_INICIADO: 'Serviço iniciado',
-  SERVICO_PARADO: 'Serviço parado',
-  SERVICO_REINICIADO: 'Serviço reiniciado',
-  ACAO_GERENCIAMENTO_FALHOU: 'Ação em processo/serviço não realizada',
-  PERMISSAO_TRANSFERENCIA_CONCEDIDA: 'Permissão de transferência de arquivos concedida',
-  PERMISSAO_TRANSFERENCIA_REVOGADA: 'Permissão de transferência de arquivos retirada',
-  TRANSFERENCIA_NEGADA: 'Transferência de arquivo negada (sem permissão)',
-  ARQUIVO_BAIXADO: 'Arquivo baixado do computador',
-  ARQUIVO_ENVIADO: 'Arquivo enviado ao computador',
-  TRANSFERENCIA_FALHOU: 'Transferência de arquivo não concluída',
-};
-
 /** Situação do token para exibição. */
 /**
  * Linha de comando da instalação silenciosa (agent/installer/bundle/Bundle.wxs).

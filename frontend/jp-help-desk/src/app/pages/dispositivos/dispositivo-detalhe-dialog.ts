@@ -6,7 +6,9 @@ import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTabsModule } from '@angular/material/tabs';
-import { ACAO_AUDITORIA_LABEL, Dispositivo } from '../../models/dispositivo';
+import { RouterLink } from '@angular/router';
+import { Dispositivo } from '../../models/dispositivo';
+import { AuditoriaService } from '../../services/auditoria.service';
 import { DispositivoService } from '../../services/dispositivo.service';
 import { mensagemErro } from '../../services/erro-api';
 import { AcessoRemotoDispositivo } from './acesso-remoto-dispositivo';
@@ -28,6 +30,7 @@ export interface DispositivoDetalheDados {
   selector: 'app-dispositivo-detalhe-dialog',
   imports: [
     DatePipe,
+    RouterLink,
     MatDialogModule,
     MatButtonModule,
     MatIconModule,
@@ -159,10 +162,16 @@ export interface DispositivoDetalheDados {
             @if (auditoria.error()) {
               <p class="aviso aviso--erro" role="alert">{{ erro(auditoria.error()) }}</p>
             } @else if (auditoria.hasValue()) {
+              <p class="auditoria-topo">
+                Os 50 eventos mais recentes deste computador.
+                <a [routerLink]="['/auditoria']" [queryParams]="{ dispositivoId: d.id }" mat-dialog-close data-testid="abrir-auditoria">
+                  Ver todos na tela Auditoria, com filtros e exportação
+                </a>
+              </p>
               <ul class="lista">
                 @for (evento of auditoria.value().itens; track evento.id) {
                   <li>
-                    <strong>{{ rotuloAcao(evento.acao) }}</strong>
+                    <strong>{{ evento.acaoDescricao }}</strong>
                     <span class="lista__quando">{{ evento.ocorridoEm | date: 'dd/MM/yyyy HH:mm:ss' }}</span>
                     <p class="lista__texto">{{ evento.detalhes }}</p>
                     <span class="lista__origem">{{ evento.usuario?.nome ?? 'Agente' }} · IP {{ evento.ip ?? '–' }}</span>
@@ -191,6 +200,8 @@ export interface DispositivoDetalheDados {
     .lista__quando { margin-left: 8px; color: var(--jp-text-muted); font-size: 13px; }
     .lista__texto { margin: 6px 0 2px; white-space: pre-wrap; word-break: break-word; }
     .lista__origem { color: var(--jp-text-muted); font-size: 12px; }
+    .auditoria-topo { margin: 12px 0 0; color: var(--jp-text-muted); font-size: 13px; }
+    .auditoria-topo a { color: var(--jp-primary); font-weight: 500; }
     .vazio { color: var(--jp-text-muted); font-size: 13px; margin-top: 16px; }
     @media (max-width: 599.98px) { .dados { grid-template-columns: 1fr; gap: 2px; } dd { margin-bottom: 8px; } }
   `,
@@ -199,6 +210,7 @@ export class DispositivoDetalheDialog {
   protected readonly dados = inject<DispositivoDetalheDados>(MAT_DIALOG_DATA);
   protected readonly d = this.dados.dispositivo;
   private readonly dispositivoService = inject(DispositivoService);
+  private readonly auditoriaService = inject(AuditoriaService);
 
   protected readonly tipoInstalacao = computed(() => {
     switch (this.d.tipoInstalacao) {
@@ -220,14 +232,10 @@ export class DispositivoDetalheDialog {
   protected readonly auditoria = rxResource({
     // Sem parâmetros (undefined) o recurso não consulta: TECNICO não chama um endpoint que daria 403.
     params: () => (this.dados.ehAdmin ? this.d.id : undefined),
-    stream: ({ params }) => this.dispositivoService.auditoria(params, { tamanhoPagina: 50 }),
+    stream: ({ params }) => this.auditoriaService.listar({ dispositivoId: params, tamanhoPagina: 50 }),
   });
 
   protected erro(erro: unknown): string {
     return mensagemErro(erro);
-  }
-
-  protected rotuloAcao(acao: string): string {
-    return ACAO_AUDITORIA_LABEL[acao] ?? acao;
   }
 }

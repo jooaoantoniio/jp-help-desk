@@ -64,5 +64,6 @@ public static class AcoesAuditoria
     public const string RegraAlertaAlterada = "REGRA_ALERTA_ALTERADA";
     public const string ServicoMonitoradoAdicionado = "SERVICO_MONITORADO_ADICIONADO";
     public const string ServicoMonitoradoRemovido = "SERVICO_MONITORADO_REMOVIDO";
+    public const string AuditoriaExportada = "AUDITORIA_EXPORTADA";
 }
 

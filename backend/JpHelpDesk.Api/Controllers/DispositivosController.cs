@@ -16,7 +16,7 @@ namespace JpHelpDesk.Api.Controllers;
 [Authorize(Policy = Politicas.Equipe)]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
-public class DispositivosController(IDispositivoService service, IAuditoriaService auditoria, IInventarioService inventario) : ControllerBase
+public class DispositivosController(IDispositivoService service, IConsultaAuditoriaService auditoria, IInventarioService inventario) : ControllerBase
 {
     /// <summary>Lista os dispositivos com status online/offline.</summary>
     /// <response code="200">Página de dispositivos.</response>
@@ -144,14 +144,46 @@ public class DispositivosController(IDispositivoService service, IAuditoriaServi
         return NoContent();
     }
 
-    /// <summary>Trilha de auditoria do Remote Management.</summary>
+    /// <summary>Trilha de auditoria do Remote Management, mais recentes primeiro, com filtros.</summary>
     /// <response code="200">Página de eventos.</response>
+    /// <response code="400">Filtro inválido (datas invertidas, ação ou grupo desconhecido...).</response>
     [HttpGet("auditoria")]
     [Authorize(Policy = Politicas.Admin)]
     [ProducesResponseType<ResultadoPaginado<EventoAuditoriaResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ResultadoPaginado<EventoAuditoriaResponse>>> Auditoria([FromQuery] AuditoriaQuery query, CancellationToken cancellationToken)
     {
         return Ok(await auditoria.ListarAsync(query, cancellationToken));
+    }
+
+    /// <summary>Valores dos filtros: ações e grupos, pessoas e computadores que aparecem na auditoria.</summary>
+    /// <response code="200">Opções.</response>
+    [HttpGet("auditoria/opcoes")]
+    [Authorize(Policy = Politicas.Admin)]
+    [ProducesResponseType<OpcoesAuditoriaResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<OpcoesAuditoriaResponse>> OpcoesAuditoria(CancellationToken cancellationToken)
+    {
+        return Ok(await auditoria.ObterOpcoesAsync(cancellationToken));
+    }
+
+    /// <summary>
+    /// Exporta em CSV (UTF-8 com BOM, separador ";") os 10.000 eventos mais recentes do filtro. O cabeçalho
+    /// X-Total-Eventos traz quantos o filtro encontrou. A exportação fica registrada na auditoria.
+    /// </summary>
+    /// <param name="query">Os mesmos filtros da listagem (página e tamanho são ignorados).</param>
+    /// <param name="fuso">Fuso dos horários, em nome IANA (ex.: America/Sao_Paulo). Padrão: UTC.</param>
+    /// <param name="cancellationToken">Token de cancelamento.</param>
+    /// <response code="200">Arquivo CSV.</response>
+    /// <response code="400">Filtro inválido.</response>
+    [HttpGet("auditoria/exportacao")]
+    [Authorize(Policy = Politicas.Admin)]
+    [Produces("text/csv")]
+    [ProducesResponseType<FileContentResult>(StatusCodes.Status200OK, "text/csv")]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    public async Task<IActionResult> ExportarAuditoria([FromQuery] AuditoriaQuery query, [FromQuery] string? fuso, CancellationToken cancellationToken)
+    {
+        var arquivo = await auditoria.ExportarAsync(query, fuso, Ip(), cancellationToken);
+        Response.Headers["X-Total-Eventos"] = arquivo.Total.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return File(arquivo.Conteudo, "text/csv; charset=utf-8", arquivo.NomeArquivo);
     }
 
     private string? Ip() => HttpContext.Connection.RemoteIpAddress?.ToString();

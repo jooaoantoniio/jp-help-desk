@@ -1,0 +1,119 @@
+.filtros {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.filtros__busca {
+  grid-column: 1 / -1;
+}
+
+.filtros__acoes {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.resultados {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+}
+
+.resultados__progresso {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+}
+
+.resultados__total {
+  margin: 0;
+  padding: 12px 16px 0;
+  color: var(--jp-text-muted);
+  font-size: 13px;
+}
+
+.resultados__estado {
+  padding: 48px 16px;
+  color: var(--jp-text-muted);
+  text-align: center;
+
+  mat-icon {
+    width: 40px;
+    height: 40px;
+    font-size: 40px;
+  }
+}
+
+// ---------- Tabela (desktop) ----------
+.tabela {
+  overflow-x: auto;
+
+  table {
+    width: 100%;
+  }
+
+  td {
+    vertical-align: top;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+}
+
+.tabela__data,
+.tabela__ip {
+  white-space: nowrap;
+}
+
+.tabela__acao {
+  display: block;
+  font-weight: 500;
+}
+
+.tabela__codigo {
+  color: var(--jp-text-muted);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+}
+
+.tabela__vazio {
+  color: var(--jp-text-muted);
+}
+
+// Comandos e caminhos longos: quebram em qualquer ponto em vez de alargar a tabela.
+.detalhes {
+  min-width: 280px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+// ---------- Cartões (mobile) ----------
+.cartoes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li + li {
+    border-top: 1px solid var(--jp-border);
+  }
+}
+
+.cartao {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+}
+
+.cartao__topo {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cartao__meta {
+  color: var(--jp-text-muted);
+  font-size: 13px;
+}
