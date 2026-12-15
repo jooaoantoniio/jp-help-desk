@@ -81,6 +81,9 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         var banco = escopo.ServiceProvider.GetRequiredService<AppDbContext>();
         await banco.Database.EnsureDeletedAsync();
         await banco.Database.MigrateAsync(); // mesmas migrations da aplicação (inclui as categorias)
+        // No SQL Server Express todo banco novo nasce com AUTO_CLOSE ligado: o banco fecha quando fica sem conexões e a
+        // consulta seguinte espera ele abrir de novo. Num banco de testes isso só atrasa (e já estourou tempo limite).
+        await banco.Database.ExecuteSqlRawAsync("ALTER DATABASE CURRENT SET AUTO_CLOSE OFF;");
         await escopo.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync();
     }
 
