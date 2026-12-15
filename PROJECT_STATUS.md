@@ -1,12 +1,12 @@
 # PROJECT_STATUS — HelpDesk Remote Management
 
-Última atualização: 2026-12-14
+Última atualização: 2026-12-15
 
 Arquitetura: [docs/remote-management/arquitetura.md](docs/remote-management/arquitetura.md) ·
 Decisões: [docs/remote-management/decisoes.md](docs/remote-management/decisoes.md) ·
 Agente: [agent/README.md](agent/README.md)
 
-## Fase 5 — Recursos RMM (partes feitas; aguardando o aceite)
+## Fase 5 — Recursos RMM (**aceita** em 2026-12-15; módulo concluído)
 
 Decisões aprovadas (ADR-020): permissão própria "Gerenciamento remoto" + trava `GERENCIAMENTO_REMOTO=1` para agir em
 processos e serviços; transferência de arquivos pela API (até 100 MB, sem guardar o arquivo, permissão + trava
@@ -206,9 +206,11 @@ o token em texto puro no log do MSI (entrega pela tabela Registry) — corrigido
 1. ~~Declarar a Fase 2 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-09.
 2. ~~Declarar a Fase 3 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-10 (commit 1ee3332).
 3. ~~Declarar a Fase 4 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-12 (commit f50cb26).
-4. Fase 5 — Recursos RMM: decisões aprovadas (ADR-020); partes 5a a 5e feitas, com aceite instalado; falta o responsável declarar a Fase 5 aceita.
+4. ~~Declarar a Fase 5 aceita~~ — **aceita** pelo responsável do projeto em 2026-12-15 (commit 22dc51e).
 
-## Próximas fases (cada uma depende do aceite da anterior)
+As 5 fases da especificação do HelpDesk Remote Management estão concluídas e aceitas.
 
-5 Recursos RMM (processos, serviços, transferência de arquivos, alertas, monitoramento contínuo, histórico,
-auditoria)
+## Próximas fases
+
+Nenhuma: a especificação tinha 5 fases, e todas foram aceitas. Pendências conhecidas que ficaram fora do escopo
+aceito: RDP ao vivo sem teste (precisa de outra máquina) e pedidos de acesso remoto sem limite de taxa.

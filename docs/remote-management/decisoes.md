@@ -1187,3 +1187,6 @@ teste, devolveu as permissões e a regra e tirou o certificado.
   - Isso é do ambiente local, não do código.
   - Provável causa: o `AUTO_CLOSE` ligado, que é o padrão dos bancos criados no SQL Express.
 - **Rodada final:** 0 falhas no aceite e todas as verificações do E2E OK.
+
+**Aceite da Fase 5:** declarada aceita pelo responsável do projeto em 2026-12-15 (commit 22dc51e). Com ela, as 5 fases
+da especificação estão concluídas.
