@@ -23,7 +23,14 @@ export interface DispositivoDetalheDados {
   dispositivo: Dispositivo;
   /** A aba de auditoria só existe para ADMIN (a API também restringe). */
   ehAdmin: boolean;
+  /** Aba aberta ao entrar; sem valor, abre em "Informações". */
+  aba?: AbaDispositivo;
 }
+
+export type AbaDispositivo = 'informacoes' | 'acesso-remoto';
+
+/** Posição de cada aba no grupo (a ordem do template). */
+export const INDICE_ABA: Record<AbaDispositivo, number> = { informacoes: 0, 'acesso-remoto': 5 };
 
 /** Dados completos do computador, inventário, avisos/erros enviados pelo agente e trilha de auditoria. */
 @Component({
@@ -47,7 +54,7 @@ export interface DispositivoDetalheDados {
   template: `
     <h2 mat-dialog-title>{{ d.hostname }}</h2>
     <mat-dialog-content>
-      <mat-tab-group animationDuration="0ms">
+      <mat-tab-group animationDuration="0ms" [selectedIndex]="abaInicial">
         <mat-tab label="Informações">
           <dl class="dados">
             <dt>Status</dt>
@@ -209,6 +216,7 @@ export interface DispositivoDetalheDados {
 export class DispositivoDetalheDialog {
   protected readonly dados = inject<DispositivoDetalheDados>(MAT_DIALOG_DATA);
   protected readonly d = this.dados.dispositivo;
+  protected readonly abaInicial = INDICE_ABA[this.dados.aba ?? 'informacoes'];
   private readonly dispositivoService = inject(DispositivoService);
   private readonly auditoriaService = inject(AuditoriaService);
 

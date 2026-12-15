@@ -220,3 +220,4 @@ RDP ao vivo sem teste (precisa de outra máquina).
 | Data | Melhoria | Status |
 |---|---|---|
 | 2026-12-15 | Limite de pedidos de acesso remoto: 10 por minuto por técnico e 3 do mesmo técnico ao mesmo computador em 10 minutos, configuráveis (ADR-021) | Feita |
+| 2026-12-15 | Botão "Acesso remoto" em cada linha da tela Dispositivos, abrindo os detalhes já nessa aba (antes ficava escondido no ícone de detalhes) | Feita |

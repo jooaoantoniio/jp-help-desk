@@ -133,6 +133,12 @@
                   [attr.aria-label]="'Detalhes de ' + d.hostname">
                   <mat-icon>info</mat-icon>
                 </button>
+                @if (d.ativo) {
+                  <button mat-icon-button type="button" (click)="abrirAcessoRemoto(d)" matTooltip="Acesso remoto"
+                    [attr.aria-label]="'Acesso remoto a ' + d.hostname">
+                    <mat-icon>screen_share</mat-icon>
+                  </button>
+                }
                 @if (ehAdmin() && d.ativo) {
                   <button mat-icon-button type="button" (click)="revogar(d)" matTooltip="Revogar"
                     [attr.aria-label]="'Revogar ' + d.hostname">

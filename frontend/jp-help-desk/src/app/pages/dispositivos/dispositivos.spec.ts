@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { MatDialog } from '@angular/material/dialog';
 import { PerfilUsuario } from '../../models/enums';
 import { Dispositivo } from '../../models/dispositivo';
 import { AuthService } from '../../services/auth.service';
@@ -88,6 +89,18 @@ describe('Dispositivos', () => {
     expect(html.querySelector('[aria-label="Revogar SRV-ARQUIVOS01"]')).not.toBeNull();
     expect(html.querySelector('[aria-label="Revogar PC-ANTIGO"]')).toBeNull();
     expect(html.textContent).toContain('Revogado');
+  });
+
+  it('botão de acesso remoto abre os detalhes já na aba "Acesso remoto" (não aparece em revogado)', async () => {
+    const revogado: Dispositivo = { ...base, id: '33333333-3333-3333-3333-333333333333', hostname: 'PC-ANTIGO', ativo: false, online: false };
+    const { html } = await abrir('TECNICO', [base, revogado]);
+    const abrirDialogo = vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue({} as never);
+
+    expect(html.querySelector('[aria-label="Acesso remoto a PC-ANTIGO"]')).toBeNull();
+    (html.querySelector('[aria-label="Acesso remoto a SRV-ARQUIVOS01"]') as HTMLButtonElement).click();
+
+    expect(abrirDialogo).toHaveBeenCalledOnce();
+    expect(abrirDialogo.mock.calls[0][1]?.data).toEqual({ dispositivo: base, ehAdmin: false, aba: 'acesso-remoto' });
   });
 
   it('atualiza o status sozinho a cada 15 segundos', async () => {

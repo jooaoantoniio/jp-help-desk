@@ -21,7 +21,7 @@ import { Dispositivo, tempoRelativo } from '../../models/dispositivo';
 import { AuthService } from '../../services/auth.service';
 import { DispositivoService } from '../../services/dispositivo.service';
 import { mensagemErro } from '../../services/erro-api';
-import { DispositivoDetalheDialog, DispositivoDetalheDados } from './dispositivo-detalhe-dialog';
+import { AbaDispositivo, DispositivoDetalheDialog, DispositivoDetalheDados } from './dispositivo-detalhe-dialog';
 import { TokensRegistroDialog } from './tokens-registro-dialog';
 
 type FiltroStatus = 'todos' | 'online' | 'offline';
@@ -131,9 +131,14 @@ export class Dispositivos {
 
   // ---------- Ações ----------
 
-  protected abrirDetalhes(dispositivo: Dispositivo): void {
-    const dados: DispositivoDetalheDados = { dispositivo, ehAdmin: this.ehAdmin() };
+  protected abrirDetalhes(dispositivo: Dispositivo, aba?: AbaDispositivo): void {
+    const dados: DispositivoDetalheDados = { dispositivo, ehAdmin: this.ehAdmin(), aba };
     this.dialog.open(DispositivoDetalheDialog, { data: dados, width: '760px', maxWidth: '95vw' });
+  }
+
+  /** Atalho da linha: abre os detalhes já na aba "Acesso remoto". */
+  protected abrirAcessoRemoto(dispositivo: Dispositivo): void {
+    this.abrirDetalhes(dispositivo, 'acesso-remoto');
   }
 
   protected abrirTokens(): void {
