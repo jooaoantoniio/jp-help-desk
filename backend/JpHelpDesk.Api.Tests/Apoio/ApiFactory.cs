@@ -41,6 +41,14 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>Limite de logins por minuto. Alto por padrão: todas as requisições de teste vêm do mesmo "IP".</summary>
     protected virtual int TentativasLoginPorMinuto => 10_000;
 
+    /// <summary>
+    /// Limite de pedidos de acesso remoto por técnico por minuto e por computador. Altos por padrão: os testes usam
+    /// os mesmos técnicos em paralelo. LimitePedidosAcessoRemotoTests usa os valores baixos numa instância própria.
+    /// </summary>
+    protected virtual int PedidosAcessoRemotoPorMinuto => 10_000;
+
+    protected virtual int PedidosAcessoRemotoPorComputador => 10_000;
+
     /// <summary>Se false, não toca no banco (para fábricas auxiliares que não precisam de dados).</summary>
     protected virtual bool PrepararBanco => true;
 
@@ -57,6 +65,8 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Seguranca:TentativasLoginPorMinuto", TentativasLoginPorMinuto.ToString());
         // Endpoints anônimos dos agentes (registro/desafio/autenticação): limite por IP, e aqui tudo vem do mesmo "IP".
         builder.UseSetting("Seguranca:RequisicoesAgentePorMinuto", "10000");
+        builder.UseSetting("AcessoRemoto:LimitePedidos:PorTecnicoPorMinuto", PedidosAcessoRemotoPorMinuto.ToString());
+        builder.UseSetting("AcessoRemoto:LimitePedidos:PorComputador", PedidosAcessoRemotoPorComputador.ToString());
         builder.ConfigureLogging(logging => logging.SetMinimumLevel(LogLevel.Warning));
     }
 

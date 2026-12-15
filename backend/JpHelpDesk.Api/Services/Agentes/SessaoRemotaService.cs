@@ -8,6 +8,7 @@ using JpHelpDesk.Api.Models.Enums;
 using JpHelpDesk.Api.Repositories;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace JpHelpDesk.Api.Services.Agentes;
 
@@ -56,6 +57,7 @@ public class SessaoRemotaService(
     IHubContext<AgentesHub> hubAgentes,
     IHubContext<AcessoRemotoHub> hubTecnicos,
     TimeProvider timeProvider,
+    IOptions<AcessoRemotoOptions> opcoes,
     ILogger<SessaoRemotaService> logger) : ISessaoRemotaService
 {
     /// <summary>Mensagens para o agente (HelpDesk.Agent.Core.Contratos.ProtocoloAgente.MensagensServidor).</summary>
@@ -91,6 +93,8 @@ public class SessaoRemotaService(
         }
 
         var dispositivoId = request.DispositivoId!.Value;
+        await VerificarLimiteDePedidosAsync(usuario, dispositivoId, cancellationToken);
+
         var dispositivo = await dispositivos.ObterPorIdAsync(dispositivoId, cancellationToken)
             ?? throw new RecursoNaoEncontradoException($"Dispositivo {dispositivoId} não encontrado.");
         if (!dispositivo.Ativo)
@@ -377,6 +381,26 @@ public class SessaoRemotaService(
         : $" (sessão {sessao.Id} do Windows, {sessao.Tipo}{(sessao.Usuario is null ? string.Empty : ", " + sessao.Usuario)})";
 
     private static string DescreverTipo(SessaoRemota sessao) => sessao.Modo == ModoSessaoRemota.NaoAssistido ? "NÃO ASSISTIDO" : "assistido";
+
+    /// <summary>
+    /// Freio contra pedidos repetidos (ADR-021), contado no histórico de sessões: vale mesmo depois de a API reiniciar.
+    /// Só conta pedido que virou sessão (os recusados antes, como computador offline, não abrem janela na tela).
+    /// </summary>
+    private async Task VerificarLimiteDePedidosAsync(Usuario usuario, Guid dispositivoId, CancellationToken cancellationToken)
+    {
+        var limites = opcoes.Value.LimitePedidos;
+        var agora = timeProvider.GetUtcNow();
+        var pedidos = await sessoes.ListarPedidosDoTecnicoAsync(
+            usuario.Id, LimitePedidosAcessoRemoto.LerDesde(agora, limites), cancellationToken);
+
+        if (LimitePedidosAcessoRemoto.Verificar(pedidos, dispositivoId, agora, limites) is { } bloqueio)
+        {
+            logger.LogWarning(
+                "Pedido de acesso remoto barrado pelo limite: técnico {UsuarioId}, dispositivo {DispositivoId}, espera {Espera}.",
+                usuario.Id, dispositivoId, bloqueio.Espera);
+            throw new MuitosPedidosException(bloqueio.Mensagem);
+        }
+    }
 
     private async Task<Usuario> ObterTecnicoAsync(int usuarioId, CancellationToken cancellationToken)
     {

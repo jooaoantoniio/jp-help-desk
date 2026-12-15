@@ -360,7 +360,7 @@ sequenceDiagram
     Note over HubA: lista só em memória, da conexão aberta
     Tecnico->>Web: motivo + "Ver" ou "Ver e controlar" (+ "Sem pedir licença") (+ sessão, se houver 2 ou mais) + "Pedir acesso"
     Web->>HubT: IniciarSessao (JWT em ?access_token, só neste hub)
-    Note over HubT: online, uma sessão por vez, audita SOLICITADA,<br/>credenciais TURN temporárias; não assistido só com a<br/>permissão do técnico e a trava do computador;<br/>sessão escolhida existe e está ativa
+    Note over HubT: limite de pedidos do técnico (ADR-021),<br/>online, uma sessão por vez, audita SOLICITADA,<br/>credenciais TURN temporárias; não assistido só com a<br/>permissão do técnico e a trava do computador;<br/>sessão escolhida existe e está ativa
     HubT->>HubA: IniciarSessaoRemota (nome do técnico, motivo, controle, não assistido, sessão do Windows, ICE)
     HubA->>Agente: IniciarSessaoRemota
     Note over Agente: confere a sessão de novo (existe, ativa, alcançável)

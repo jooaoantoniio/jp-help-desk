@@ -15,6 +15,8 @@ public class AcessoRemotoOptions
 
     public TurnOptions Turn { get; set; } = new();
 
+    public LimitePedidosOptions LimitePedidos { get; set; } = new();
+
     public class TurnOptions
     {
         /// <summary>URLs do coturn (ex.: "turn:turn.empresa.com:3478?transport=udp"). Vazio = sem relay.</summary>
@@ -27,6 +29,22 @@ public class AcessoRemotoOptions
         public string? SegredoCompartilhado { get; set; }
 
         public int ValidadeMinutos { get; set; } = 10;
+    }
+
+    /// <summary>
+    /// Freio contra pedidos repetidos (ADR-021). Cada pedido assistido abre a janela de aceite na tela do usuário:
+    /// sem limite, um técnico (ou um script com a conta dele) poderia pedir de novo logo após cada "Não".
+    /// Valor menor que 1 desliga a regra.
+    /// </summary>
+    public class LimitePedidosOptions
+    {
+        /// <summary>Pedidos por técnico no último minuto, somando todos os computadores (freio contra automação).</summary>
+        public int PorTecnicoPorMinuto { get; set; } = 10;
+
+        /// <summary>Pedidos do mesmo técnico ao mesmo computador dentro de <see cref="JanelaComputadorMinutos"/>.</summary>
+        public int PorComputador { get; set; } = 3;
+
+        public int JanelaComputadorMinutos { get; set; } = 10;
     }
 }
 

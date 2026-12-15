@@ -134,7 +134,7 @@ Teste de aceite com o agente **instalado como serviço** (script elevado, HTTPS 
 
 | Suíte | Total | Situação |
 |---|---|---|
-| Backend (`dotnet test --solution backend/JpHelpDesk.slnx`) | 164 (76 originais + 88 do Remote Management, 15 deles de contrato com o agente real) | todos passando, 5 execuções seguidas |
+| Backend (`dotnet test --solution backend/JpHelpDesk.slnx`) | 291 (76 originais + 215 do Remote Management, incluindo os de contrato com o agente real) | todos passando |
 | Agente (`dotnet test --solution agent/HelpDesk.Agent.slnx`) | 344 (inclui processos reais de PowerShell/CMD, captura de tela, codificação H.264, WebRTC entre dois pares, a janela da barra e `SendInput`, todos reais) | 343 passando, 1 ignorado localmente (ACL exige administrador; roda no CI). No CI, os testes de captura e H.264 são ignorados se o runner não tiver tela ou Media Foundation |
 | Frontend (`npx ng test --watch=false`) | 133 (58 originais + 21 da tela Dispositivos + 11 do inventário + 16 do terminal + 27 do acesso remoto) | todos passando |
 
@@ -190,8 +190,8 @@ o token em texto puro no log do MSI (entrega pela tabela Registry) — corrigido
 - Acesso remoto (ADR-016):
   - o início do helper como SYSTEM (`CreateProcessAsUserW`) ainda não rodou de verdade, porque em desenvolvimento o
     agente usa `Process.Start`. Fica para o aceite instalado da parte 5;
-  - não há limite de frequência para pedidos: depois de uma recusa, o técnico pode pedir de novo na hora (tudo fica na
-    auditoria);
+  - ~~não há limite de frequência para pedidos~~ — resolvido em 2026-12-15 (ADR-021): no máximo 10 pedidos por
+    minuto por técnico e 3 do mesmo técnico ao mesmo computador em 10 minutos;
   - sem TURN configurado, só funciona na mesma rede.
 - A primeira tentativa do teste com reinício falhou: no boot, o `JpHelpDesk.Agent.exe` não existia mais (o agente
   tinha rodado e encerrado normalmente; o Defender não detectou nada). A causa provável é uma exclusão agendada para
@@ -212,5 +212,11 @@ As 5 fases da especificação do HelpDesk Remote Management estão concluídas e
 
 ## Próximas fases
 
-Nenhuma: a especificação tinha 5 fases, e todas foram aceitas. Pendências conhecidas que ficaram fora do escopo
-aceito: RDP ao vivo sem teste (precisa de outra máquina) e pedidos de acesso remoto sem limite de taxa.
+Nenhuma: a especificação tinha 5 fases, e todas foram aceitas. Pendência conhecida que ficou fora do escopo aceito:
+RDP ao vivo sem teste (precisa de outra máquina).
+
+## Melhorias depois das fases
+
+| Data | Melhoria | Status |
+|---|---|---|
+| 2026-12-15 | Limite de pedidos de acesso remoto: 10 por minuto por técnico e 3 do mesmo técnico ao mesmo computador em 10 minutos, configuráveis (ADR-021) | Feita |

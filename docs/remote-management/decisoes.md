@@ -1190,3 +1190,46 @@ teste, devolveu as permissões e a regra e tirou o certificado.
 
 **Aceite da Fase 5:** declarada aceita pelo responsável do projeto em 2026-12-15 (commit 22dc51e). Com ela, as 5 fases
 da especificação estão concluídas.
+
+## ADR-021 — Limite de pedidos de acesso remoto (2026-12-15)
+
+**Contexto:** pendência registrada desde a Fase 4 (ADR-016). Já havia uma sessão por computador de cada vez, mas
+nada impedia a repetição: cada pedido assistido abre a janela de aceite na tela do usuário, e um técnico (ou um
+script com a conta dele) podia pedir de novo logo depois de cada "Não".
+
+**Decisão** (escolhida pelo responsável do projeto, opção recomendada): duas regras, em janelas deslizantes.
+- No máximo **10 pedidos por minuto por técnico**, somando todos os computadores. É um freio contra automação.
+- No máximo **3 pedidos do mesmo técnico ao mesmo computador em 10 minutos**, para o usuário não ser incomodado.
+- Passou do limite: o pedido é recusado com a mensagem e o tempo que falta ("tente de novo em 7 min"). Com as duas
+  regras estouradas, vale a espera mais longa.
+
+**Como funciona:**
+- A contagem vem do histórico de sessões no banco (`SessoesRemotas.SolicitadaEm`), e não de um contador em memória.
+  Vale depois de a API reiniciar e valeria com mais de uma instância da API.
+- Conta todo pedido que virou sessão, em qualquer status (recusada, sem resposta, encerrada) e nos dois modos.
+  Pedidos recusados antes de chegar ao computador (offline, sem permissão, motivo curto) não contam: não abriram
+  janela na tela de ninguém.
+- O limite é do técnico: outro técnico pode pedir ao mesmo computador.
+- O pedido chega por um método do hub SignalR, e o limitador de taxa do ASP.NET (`[EnableRateLimiting]`) só vale
+  para requisições HTTP. Por isso a regra está no `SessaoRemotaService` (`LimitePedidosAcessoRemoto`, uma classe pura).
+- Erro: `MuitosPedidosException` (429, título "Muitas requisições"), que no hub vira `HubException` com a mensagem. A
+  tela já mostra a mensagem do hub, então o frontend não mudou.
+- Pedido barrado vai para o log (`Warning`) e não para a auditoria: um script insistindo não deve conseguir encher a
+  tabela de auditoria.
+- Configurável em `AcessoRemoto:LimitePedidos` (`PorTecnicoPorMinuto`, `PorComputador`, `JanelaComputadorMinutos`).
+  Valor menor que 1 desliga a regra.
+
+**Limite conhecido:** dois pedidos exatamente simultâneos do mesmo técnico podem passar os dois pela contagem. O
+efeito é no máximo um pedido a mais; no mesmo computador, a regra de uma sessão por vez continua valendo.
+
+**Sem migração:** a consulta usa o índice que já existe em `UsuarioId` (chave estrangeira).
+
+**Testes:**
+- 13 de unidade (20 casos): bordas da janela, a espera quando há mais pedidos que o limite, as duas regras juntas, a regra
+  desligada, o singular e o formato do tempo.
+- 2 de integração pelo hub, numa instância da API com limites baixos (3 e 2) e técnicos novos:
+  - o 3º pedido ao mesmo computador é barrado mesmo depois das recusas, não vira sessão, e outro técnico ainda pode
+    pedir;
+  - o 4º pedido no minuto é barrado, e pedidos a um computador offline não contam.
+- 6 mutantes, todos pegos pelos testes: a borda da janela, o índice da espera, a escolha da espera mais longa, o
+  serviço sem a verificação, a consulta sem o filtro do técnico e a regra que não desliga com 0.

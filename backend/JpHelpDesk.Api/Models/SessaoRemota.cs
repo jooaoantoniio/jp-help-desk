@@ -80,3 +80,6 @@ public static class LimitesSessaoRemota
     /// </summary>
     public static readonly TimeSpan LimitePendente = TimeSpan.FromSeconds(SegundosAceite + 60);
 }
+
+/// <summary>Um pedido de acesso remoto já feito (para o limite de pedidos, ADR-021): em qual computador e quando.</summary>
+public record PedidoAcessoRemoto(Guid DispositivoId, DateTimeOffset SolicitadaEm);

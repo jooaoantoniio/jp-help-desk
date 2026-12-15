@@ -33,6 +33,10 @@ public class RegraNegocioException(string message)
 public class ConteudoGrandeDemaisException(string message)
     : AppException(message, StatusCodes.Status413PayloadTooLarge, "Conteúdo grande demais");
 
+/// <summary>Muitos pedidos em pouco tempo (HTTP 429, o mesmo título do limitador de taxa do ASP.NET).</summary>
+public class MuitosPedidosException(string message)
+    : AppException(message, StatusCodes.Status429TooManyRequests, "Muitas requisições");
+
 /// <summary>O computador não respondeu a tempo a um pedido feito pelo canal do agente (HTTP 504).</summary>
 public class SemRespostaDoAgenteException(string message)
     : AppException(message, StatusCodes.Status504GatewayTimeout, "Sem resposta do computador");
